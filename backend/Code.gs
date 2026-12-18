@@ -37,7 +37,7 @@ function doGet(e) {
 function initializeOwnerPin() {
   const props=PropertiesService.getScriptProperties();
   const pin=String(props.getProperty("OWNER_PIN_SETUP")||"").trim();
-  if(!/^\\d{6,12}$/.test(pin)) throw new Error("Isi OWNER_PIN_SETUP dengan PIN 6-12 digit terlebih dahulu.");
+  if(!/^\d{6,12}$/.test(pin)) throw new Error("Isi OWNER_PIN_SETUP dengan PIN 6-12 digit terlebih dahulu.");
   const salt=Utilities.getUuid()+Utilities.getUuid();
   const hash=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,salt+"|"+pin,Utilities.Charset.UTF_8)
     .map(b=>(b<0?b+256:b).toString(16).padStart(2,"0")).join("");
@@ -51,7 +51,7 @@ function verifyOwnerPin(pin) {
   const salt=props.getProperty("OWNER_PIN_SALT"), expected=props.getProperty("OWNER_PIN_HASH");
   if(!salt||!expected) throw new Error("PIN Owner belum dikonfigurasi di Script Properties.");
   const input=String(pin||"").trim();
-  if(!/^\\d{6,12}$/.test(input)) throw new Error("PIN harus 6-12 digit.");
+  if(!/^\d{6,12}$/.test(input)) throw new Error("PIN harus 6-12 digit.");
   const actual=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,salt+"|"+input,Utilities.Charset.UTF_8)
     .map(b=>(b<0?b+256:b).toString(16).padStart(2,"0")).join("");
   if(actual!==expected) throw new Error("PIN Owner salah.");
