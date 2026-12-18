@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>DIMSUMTOWN · Owner</title>
+  <style>
+    :root{--bg:#f7f2eb;--card:#fff;--ink:#292521;--muted:#81786e;--line:#eee4d9;--red:#c94f38;--red-dark:#a83d2b;--green:#287a55;--amber:#a56b16;--shadow:0 12px 32px #422b180d}
+    *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+    button,input,select{font:inherit}.wrap{max-width:1320px;margin:auto;padding:24px}
+    .top{display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:22px}.brand{display:flex;align-items:center;gap:12px}.logo{width:48px;height:48px;border-radius:16px;background:var(--red);display:grid;place-items:center;color:white;font-size:24px}.brand h1{font-size:20px;letter-spacing:.08em;margin:0}.brand p{font-size:11px;color:var(--muted);letter-spacing:.12em;margin:3px 0}.role{background:#f2e3d8;color:#8b4938;border-radius:99px;padding:8px 13px;font-size:11px;font-weight:800;letter-spacing:.1em}
+    .welcome{background:linear-gradient(120deg,#3b2823,#754334);color:#fff;border-radius:22px;padding:25px 28px;margin-bottom:18px;display:flex;justify-content:space-between;align-items:center;overflow:hidden;position:relative}.welcome h2{font-family:Georgia,serif;font-size:30px;margin:7px 0}.welcome p{color:#ead7cc;margin:0;font-size:13px}.welcome .emoji{font-size:82px;opacity:.24;margin-right:24px}.eyebrow{font-size:10px;color:#f2bca7;letter-spacing:.18em;font-weight:850}
+    .metrics{display:grid;grid-template-columns:repeat(5,1fr);gap:12px;margin:16px 0}.metric{background:#fff;border:1px solid var(--line);border-radius:17px;padding:16px;box-shadow:var(--shadow)}.metric span{font-size:11px;color:var(--muted)}.metric strong{display:block;font-size:25px;margin-top:7px}.metric small{font-size:10px;color:var(--muted)}
+    .tabs{display:flex;gap:7px;flex-wrap:wrap;margin:18px 0}.tabs button{border:0;border-radius:11px;padding:10px 14px;background:#eee6dd;color:#71665c;font-weight:750;font-size:12px;cursor:pointer}.tabs button.active{background:var(--red);color:#fff}
+    .panel{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:20px;box-shadow:var(--shadow)}.head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px}.head h3{font-size:17px;margin:0}.muted{font-size:12px;color:var(--muted)}
+    .btn{border:0;border-radius:11px;padding:10px 13px;background:var(--red);color:white;font-size:12px;font-weight:800;cursor:pointer}.btn:hover{background:var(--red-dark)}.btn.light{background:#f2e9df;color:#5f5045}.btn.green{background:var(--green)}.btn.amber{background:#fff0d7;color:#966018}.btn:disabled{opacity:.45;cursor:not-allowed}
+    .grid{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(270px,.8fr);gap:16px;align-items:start}.order{border:1px solid var(--line);border-radius:15px;padding:14px;margin:10px 0;background:#fff}.ordertop{display:flex;justify-content:space-between;gap:10px}.order h4{margin:0;font-size:14px}.order p{font-size:12px;color:var(--muted);margin:5px 0}.tags{display:flex;gap:6px;flex-wrap:wrap;margin:9px 0}.tag{border-radius:99px;padding:5px 8px;background:#f1eee9;color:#645a50;font-size:10px;font-weight:850}.tag.blue{background:#e8f0fa;color:#37618d}.tag.amber{background:#fff1d9;color:#98621a}.tag.green{background:#e4f3e9;color:#287a55}.actions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}.actions button{flex:1;min-width:120px}.empty{border:1px dashed var(--line);border-radius:14px;padding:24px;text-align:center;color:var(--muted);font-size:13px;background:#fffdfa}
+    .section{display:none}.section.active{display:block}.filters{display:flex;gap:8px;flex-wrap:wrap}.filters input,.filters select{border:1px solid var(--line);border-radius:10px;padding:9px 11px;background:#fffdfa}.tablewrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:12px}th,td{text-align:left;padding:11px 9px;border-bottom:1px solid var(--line);white-space:nowrap}th{color:var(--muted);font-size:10px;letter-spacing:.08em}
+    .modalback{position:fixed;inset:0;background:#24181180;display:flex;align-items:center;justify-content:center;padding:16px;z-index:50}
+    .menumodal{width:min(440px,100%);background:#fff;border:1px solid var(--line);border-radius:18px;padding:19px;box-shadow:0 24px 70px #21150f40;max-height:90vh;overflow:auto}
+    .menumodal h3{font-size:17px;margin:0 0 14px}.menumodal label{display:block;font-size:12px;color:var(--muted);margin:10px 0 4px}
+    .menumodal input,.menumodal select{width:100%;padding:10px 11px;border:1px solid var(--line);border-radius:10px;background:#fffdfa;margin-top:5px}
+    .modalactions{display:flex;justify-content:flex-end;gap:8px;margin-top:15px}
+    .btn.busy{opacity:.7;cursor:wait}.spinner{display:inline-block;width:12px;height:12px;border:2px solid #ffffff70;border-top-color:#fff;border-radius:50%;animation:spin .7s linear infinite;vertical-align:-2px;margin-right:6px}
+    @keyframes spin{to{transform:rotate(360deg)}}
+    .navcount{display:inline-flex;align-items:center;justify-content:center;min-width:18px;height:18px;padding:0 5px;margin-left:5px;border-radius:99px;background:#d04e37;color:#fff;font-size:10px;font-weight:800}.alarm{border:1px solid #f0c9a0;background:#fff5e8;color:#8b5618;padding:11px 13px;border-radius:12px;margin:10px 0;font-size:12px}.editbox{border:1px solid var(--line);border-radius:14px;padding:14px;margin:12px 0;background:#fffdfa}.editbox input,.editbox select{padding:10px;border:1px solid var(--line);border-radius:9px;margin:5px 0 10px;width:100%}.toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#29231f;color:#fff;padding:12px 17px;border-radius:12px;font-size:13px;z-index:9;box-shadow:var(--shadow)}.hide{display:none!important}
+    @media(max-width:900px){.metrics{grid-template-columns:repeat(3,1fr)}.grid{grid-template-columns:1fr}}
+    @media(max-width:560px){.wrap{padding:13px}.welcome{padding:20px}.welcome h2{font-size:24px}.welcome .emoji{font-size:55px;margin:0}.metrics{grid-template-columns:repeat(2,1fr)}.metric strong{font-size:21px}.panel{padding:14px}.top{align-items:flex-start}}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top"><div class="brand"><div class="logo">🥟</div><div><h1>DIMSUMTOWN</h1><p>OWNER CONTROL CENTER</p></div></div><span class="role">OWNER</span></header>
+  <section class="welcome"><div><div class="eyebrow">SELAMAT DATANG KEMBALI</div><h2>Semua pesanan, terkendali.</h2><p>Pantau penjualan, antrean, jadwal pengambilan, dan pembayaran dari satu dashboard.</p></div><div class="emoji">🥟</div></section>
+  <section class="metrics">
+    <div class="metric"><span>Omzet tercatat</span><strong id="mRevenue">Rp0</strong><small>Total transaksi hari ini</small></div>
+    <div class="metric"><span>Transaksi hari ini</span><strong id="mCount">0</strong><small>Pesanan masuk</small></div>
+    <div class="metric"><span>Antrean aktif</span><strong id="mActive">0</strong><small>Belum selesai</small></div>
+    <div class="metric"><span>Siap diambil</span><strong id="mReady">0</strong><small>Menunggu pelanggan</small></div>
+    <div class="metric"><span>Verifikasi pembayaran</span><strong id="mVerify">0</strong><small>Perlu diperiksa</small></div>
+  </section>
+  <nav class="tabs">
+    <button class="active" data-tab="queue" onclick="tab('queue')">Antrean <span class="navcount" id="queueCount">0</span></button>
+    <button data-tab="scheduled" onclick="tab('scheduled')">Pesanan terjadwal <span class="navcount" id="scheduledCount">0</span></button>
+    <button data-tab="payments" onclick="tab('payments')">Pembayaran <span class="navcount" id="paymentCount">0</span></button>
+    <button data-tab="history" onclick="tab('history')">Riwayat</button>
+    <button data-tab="reports" onclick="tab('reports')">Laporan</button>
+    <button data-tab="menu" onclick="tab('menu')">Menu produk</button>
+    <button data-tab="promos" onclick="tab('promos');loadPromos()">Promo &amp; Surprise</button>
+    <button data-tab="settings" onclick="tab('settings')">Pengaturan</button>
+  </nav>
+  <section id="queue" class="section active panel">
+    <div class="head"><div><h3>Antrean produksi</h3><div class="muted">Urutan lama di atas, pesanan terbaru di bawah. Selesai langsung turun dari antrean.</div></div><button class="btn light" onclick="load()">↻ Refresh</button></div>
+    <div class="filters"><select id="typeFilter" onchange="render()"><option value="">Semua pesanan</option><option>ONLINE</option><option>OFFLINE</option></select><input id="search" placeholder="Cari nomor / nama pelanggan" oninput="render()"></div>
+    <div style="display:flex;justify-content:flex-end;margin:8px 0"><button class="btn light" id="soundEnable" onclick="enableAlarmSound()">Aktifkan suara alarm</button></div><div id="alarmList"></div><div id="queueList"></div>
+  </section>
+  <section id="scheduled" class="section panel"><div class="head"><div><h3>Pesanan terjadwal</h3><div class="muted">Pesanan dengan tanggal dan waktu pengambilan pilihan pelanggan.</div></div></div><div id="scheduledList"></div></section>
+  <section id="payments" class="section panel"><div class="head"><div><h3>Pembayaran</h3><div class="muted">Pembayaran menunggu verifikasi tetap muncul walaupun pesanan sudah selesai.</div></div></div><div id="paymentList"></div></section>
+  <section id="history" class="section panel"><div class="head"><div><h3>Riwayat transaksi</h3><div class="muted">Seluruh transaksi yang sudah selesai.</div></div><input id="historySearch" placeholder="Cari transaksi..." oninput="renderHistory()"></div><div id="historyList"></div></section>
+  <section id="reports" class="section panel">
+    <div class="head"><div><h3>Laporan penjualan</h3><div class="muted">Ringkasan berdasarkan tanggal transaksi.</div></div><input type="date" id="reportDate" onchange="renderReport()"></div>
+    <div class="metrics" style="grid-template-columns:repeat(3,1fr)"><div class="metric"><span>Omzet tanggal dipilih</span><strong id="rTotal">Rp0</strong></div><div class="metric"><span>Online</span><strong id="rOnline">Rp0</strong></div><div class="metric"><span>Offline</span><strong id="rOffline">Rp0</strong></div></div>
+    <div class="muted" id="reportCount"></div>
+  </section>
+  <section id="menu" class="section panel"><div class="head"><div><h3>Menu produk</h3><div class="muted">Tambah menu, ubah harga, dan aktif/nonaktifkan produk.</div></div><button class="btn" onclick="editMenu('')">+ Tambah menu</button></div><div id="menuList"></div></section>
+  <section id="promos" class="section panel"><div class="head"><div><h3>Promo &amp; Surprise</h3><div class="muted">Buat promo langsung atau paket Surprise dengan jumlah porsi yang ditentukan Owner.</div></div><button class="btn" onclick="openPromoForm()">+ Buat promo</button></div><div id="promoList"><div class="empty">Memuat promo…</div></div></section>
+  <section id="settings" class="section panel"><div class="head"><div><h3>Pengaturan operasional</h3><div class="muted">Kapasitas slot, alarm antrean, dan nama petugas untuk dropdown kasir.</div></div></div>
+    <div class="filters"><label class="muted">Kapasitas pesanan per slot<br><input id="cfgCapacity" type="number" min="1" value="5"></label><label class="muted">Durasi slot<br><select id="cfgSlot"><option value="15">15 menit</option><option value="30">30 menit</option><option value="60">60 menit</option></select></label><label class="muted">Alarm antrean setelah<br><input id="cfgAlarm" type="number" min="1" value="30"></label></div>
+    <div class="head" style="margin-top:18px"><div><h3>Nama petugas</h3><div class="muted">Pilih nama petugas dari dropdown saat transaksi; tanpa login.</div></div></div>
+    <div class="filters"><input id="newStaff" placeholder="Tambah nama petugas"><button class="btn light" onclick="addStaff()">Tambah nama</button></div><div id="staffList" style="margin:12px 0"></div><button class="btn" onclick="saveSettings()">Simpan pengaturan</button>
+  </section>
+</div>
+<div id="toast" class="toast hide"></div>
+<script>
+let DATA={orders:[],menu:[],config:{}};
+const money=n=>'Rp'+Number(n||0).toLocaleString('id-ID');
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function say(t){const e=document.getElementById('toast');e.textContent=t;e.classList.remove('hide');setTimeout(()=>e.classList.add('hide'),3000)}
+function tab(id){document.querySelectorAll('.section').forEach(x=>x.classList.toggle('active',x.id===id));document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('active',x.dataset.tab===id))}
+function load(){google.script.run.withSuccessHandler(d=>{DATA=d;render()}).withFailureHandler(e=>say(e.message||e)).getAppData()}
+function render(){
+ const o=DATA.orders||[],today=new Date().toISOString().slice(0,10);
+ const todayOrders=o.filter(x=>String(x.WAKTU||'').slice(0,10)===today);
+ document.getElementById('mRevenue').textContent=money(todayOrders.reduce((s,x)=>s+Number(x.TOTAL||0),0));
+ document.getElementById('mCount').textContent=todayOrders.length;
+ document.getElementById('mActive').textContent=o.filter(x=>!['SELESAI','TERJADWAL'].includes(x.STATUS_PESANAN)).length;
+ document.getElementById('mReady').textContent=o.filter(x=>x.STATUS_PESANAN==='SIAP DIAMBIL').length;
+ document.getElementById('mVerify').textContent=o.filter(x=>x.STATUS_BAYAR==='MENUNGGU VERIFIKASI').length;
+ const q=o.filter(x=>!['SELESAI','TERJADWAL'].includes(x.STATUS_PESANAN)).filter(x=>!document.getElementById('typeFilter').value||x.JENIS===document.getElementById('typeFilter').value).filter(x=>{let s=(document.getElementById('search').value||'').toLowerCase();return !s||(String(x.ID_TRANSAKSI)+String(x.NAMA_PELANGGAN)).toLowerCase().includes(s)});
+ document.getElementById('queueList').innerHTML=q.length?q.map((x,i)=>card(x,i+1,false)).join(''):'<div class="empty">Antrean produksi kosong 🎉</div>';
+ const sch=o.filter(x=>x.STATUS_PESANAN==='TERJADWAL');
+ document.getElementById('scheduledList').innerHTML=sch.length?sch.map((x,i)=>card(x,i+1,true)).join(''):'<div class="empty">Belum ada pesanan terjadwal.</div>';
+ const pay=o.filter(x=>x.STATUS_BAYAR==='MENUNGGU VERIFIKASI'||x.STATUS_BAYAR==='BELUM DIBAYAR');
+ document.getElementById('paymentList').innerHTML=pay.length?pay.map(x=>`<article class="order"><div class="ordertop"><div><h4>${esc(x.ID_TRANSAKSI)} · ${esc(x.NAMA_PELANGGAN)}</h4><p>${money(x.TOTAL)} · ${esc(x.METODE_BAYAR||'')}</p></div><span class="tag amber">${esc(x.STATUS_BAYAR)}</span></div><p>Status pesanan: ${esc(x.STATUS_PESANAN)}</p><div class="actions"><button class="btn green" onclick="confirmPay('${esc(x.ID_TRANSAKSI)}')">Konfirmasi sudah dibayar</button></div></article>`).join(''):'<div class="empty">Tidak ada pembayaran yang perlu diperiksa.</div>';
+ renderHistory();
+ document.getElementById('menuList').innerHTML=(DATA.menuAll||DATA.menu||[]).map(x=>`<div class="order"><div class="ordertop"><div><h4>${esc(x.NAMA)}</h4><p>${esc(x.SKU)} · ${esc(x.KATEGORI||'')}</p></div><b>${money(x.HARGA)}</b></div><div class="tags"><span class="tag ${x.STATUS==='AKTIF'?'green':'amber'}">${esc(x.STATUS)}</span></div><div class="actions" style="justify-content:flex-end"><button class="btn light" style="flex:0 0 auto;min-width:0;padding:7px 14px" onclick="editMenu('${esc(x.SKU)}')">Edit</button></div></div>`).join('')||'<div class="empty">Menu belum tersedia.</div>';
+ document.getElementById('queueCount').textContent=q.length;
+ document.getElementById('scheduledCount').textContent=sch.length;
+ document.getElementById('paymentCount').textContent=o.filter(x=>x.STATUS_BAYAR==='MENUNGGU VERIFIKASI').length;
+ renderAlarms(o);
+ renderReport();renderSettings();
+}
+let PROMO_DATA={menu:[],promos:[]};
+function loadPromos(){google.script.run.withSuccessHandler(d=>{PROMO_DATA=d||{menu:[],promos:[]};renderPromos()}).withFailureHandler(e=>say(e.message||e)).getPromoManagementData()}
+function renderPromos(){const el=document.getElementById('promoList');const a=PROMO_DATA.promos||[];el.innerHTML=a.length?a.map(p=>`<article class="order"><div class="ordertop"><div><h4>${esc(p.NAMA_PROMO)}</h4><p>${esc(p.KODE_PROMO||'-')} · ${p.JENIS_PROMO==='SURPRISE'?'Paket Surprise':'Promo langsung'}</p></div><b>${p.JENIS_PROMO==='SURPRISE'?money(p.HARGA_PAKET):'Sesuai aturan promo'}</b></div><div class="tags"><span class="tag ${p.STATUS==='AKTIF'?'green':'amber'}">${esc(p.STATUS)}</span><span class="tag">${p.TANGGAL_MULAI||'Tanpa tanggal mulai'} – ${p.TANGGAL_SELESAI||'Tanpa tanggal akhir'}</span></div><div class="muted">${(p.items||[]).map(x=>`${esc(x.NAMA_MENU)} × ${x.QTY} · ${x.PERAN==='BONUS'?'BONUS GRATIS':x.JENIS_PENAWARAN==='HARGA_KHUSUS'?money(x.HARGA_PROMO):'Harga normal'}`).join(' · ')}</div><div class="actions"><button class="btn ${p.STATUS==='AKTIF'?'light':'green'}" onclick="changePromoStatus('${esc(p.ID_PROMO)}','${p.STATUS==='AKTIF'?'NONAKTIF':'AKTIF'}')">${p.STATUS==='AKTIF'?'Nonaktifkan':'Aktifkan'}</button></div></article>`).join(''):'<div class="empty">Belum ada promo. Buat promo pertama untuk mulai.</div>'}
+function rupiahDigits(v){return String(v||'').replace(/\D/g,'')}
+function rupiahLive(el){const d=rupiahDigits(el.value);el.value=d?'Rp'+Number(d).toLocaleString('id-ID'):''}
+function promoQty(sku,delta){const el=document.querySelector(`.prQty[data-sku="${CSS.escape(sku)}"]`);el.value=Math.max(0,(Number(el.value)||0)+delta);const label=document.querySelector(`.prQtyText[data-sku="${CSS.escape(sku)}"]`);if(label)label.textContent=el.value}
+function openPromoForm(){const old=document.getElementById('promoModalBack');if(old)old.remove();const menu=PROMO_DATA.menu||[];const b=document.createElement('div');b.id='promoModalBack';b.className='modalback';b.innerHTML=`<div class="menumodal" style="width:min(760px,100%);max-height:90vh;overflow:auto"><h3>Buat promo baru</h3><label>Nama promo</label><input id="prName" placeholder="Contoh: Dimsum Hemat + Bonus Wonton"><label>Kode promo (dipilih kasir dari dropdown)</label><input id="prCode" placeholder="Contoh: DIMSUMBONUS" maxlength="24"><label>Jenis promo</label><select id="prType" onchange="promoTypeChanged()"><option value="LANGSUNG">Promo langsung</option><option value="SURPRISE">Paket Surprise</option></select><div id="prPriceWrap" class="hide"><label>Harga paket Surprise</label><input id="prPrice" inputmode="numeric" placeholder="Rp100.000" oninput="rupiahLive(this)"></div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px"><div><label>Periode mulai (opsional)</label><input id="prStart" type="date"></div><div><label>Periode selesai (opsional)</label><input id="prEnd" type="date"></div></div><p class="muted" style="font-size:12px">Kosongkan tanggal jika tidak ingin membatasi periode. Status promo bisa Owner aktif/nonaktifkan kapan saja.</p><label>Atur isi promo</label><div class="muted" style="font-size:12px;margin-bottom:8px">Pilih menu, tentukan jumlah dengan tombol +/−, lalu tentukan apakah menu dibeli atau menjadi bonus gratis.</div><div id="prItems">${menu.map(m=>`<div style="border:1px solid #eee1d6;border-radius:12px;padding:9px;margin:7px 0"><div style="display:flex;align-items:center;gap:8px"><input type="checkbox" class="prSku" value="${esc(m.SKU)}" style="width:auto"><div style="flex:1"><b>${esc(m.NAMA)}</b><small style="display:block;color:#81786e">Harga normal ${money(m.HARGA)}</small></div><div style="display:flex;align-items:center;gap:7px"><button type="button" class="btn light" style="padding:5px 10px" onclick="promoQty('${esc(m.SKU)}',-1)">−</button><b class="prQtyText" data-sku="${esc(m.SKU)}">1</b><button type="button" class="btn light" style="padding:5px 10px" onclick="promoQty('${esc(m.SKU)}',1)">+</button><input class="prQty" data-sku="${esc(m.SKU)}" type="hidden" value="1"></div></div><div class="prDirectOptions" data-sku="${esc(m.SKU)}" style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 0 26px"><select class="prRole" data-sku="${esc(m.SKU)}" style="flex:1"><option value="BELI">Menu yang dibeli</option><option value="BONUS">Bonus gratis</option></select><input class="prMenuPrice" data-sku="${esc(m.SKU)}" inputmode="numeric" placeholder="Harga khusus (opsional)" oninput="rupiahLive(this)" style="flex:1"></div></div>`).join('')||'<div class="empty">Menu aktif belum tersedia.</div>'}</div><label>Catatan / syarat promo (opsional)</label><input id="prNote" placeholder="Contoh: selama persediaan masih ada"><div class="modalactions"><button class="btn light" onclick="closePromoForm()">Batal</button><button class="btn" onclick="submitPromo()">Simpan promo</button></div></div>`;document.body.appendChild(b);promoTypeChanged();document.querySelectorAll('.prQty').forEach(el=>el.addEventListener('input',()=>{document.querySelector(`.prQtyText[data-sku="${el.dataset.sku}"]`).textContent=el.value||0}))}
+function promoTypeChanged(){const t=document.getElementById('prType').value;document.getElementById('prPriceWrap').classList.toggle('hide',t!=='SURPRISE');document.querySelectorAll('.prDirectOptions').forEach(x=>x.classList.toggle('hide',t==='SURPRISE'))}
+function closePromoForm(){const e=document.getElementById('promoModalBack');if(e)e.remove()}
+function submitPromo(){const type=document.getElementById('prType').value,items=[...document.querySelectorAll('.prSku:checked')].map(c=>{const sku=c.value,qty=document.querySelector(`.prQty[data-sku="${CSS.escape(sku)}"]`).value,role=type==='SURPRISE'?'HAK':document.querySelector(`.prRole[data-sku="${CSS.escape(sku)}"]`).value,priceEl=document.querySelector(`.prMenuPrice[data-sku="${CSS.escape(sku)}"]`);return {sku,qty,role,offer:role==='BONUS'?'GRATIS':(priceEl&&rupiahDigits(priceEl.value)?'HARGA_KHUSUS':'HARGA_NORMAL'),promoPrice:priceEl?rupiahDigits(priceEl.value):''}});if(!items.length){say('Pilih minimal satu menu.');return}const payload={name:document.getElementById('prName').value,code:document.getElementById('prCode').value,type,packagePrice:rupiahDigits(document.getElementById('prPrice').value),start:document.getElementById('prStart').value,end:document.getElementById('prEnd').value,note:document.getElementById('prNote').value,items};google.script.run.withSuccessHandler(r=>{closePromoForm();say('Promo tersimpan. Kode: '+r.code);loadPromos()}).withFailureHandler(e=>say(e.message||e)).savePromo(payload)}
+function changePromoStatus(id,status){google.script.run.withSuccessHandler(()=>{say('Status promo diperbarui.');loadPromos()}).withFailureHandler(e=>say(e.message||e)).setPromoStatus(id,status)}
+
+let alarmSoundEnabled=false;
+let alarmSeen=new Set();
+function enableAlarmSound(){
+  try{
+    const Ctx=window.AudioContext||window.webkitAudioContext;
+    if(!Ctx){say('Browser tidak mendukung suara alarm.');return}
+    window._alarmCtx=window._alarmCtx||new Ctx();
+    window._alarmCtx.resume();
+    alarmSoundEnabled=true;
+    document.getElementById('soundEnable').textContent='Suara alarm aktif';
+    say('Suara alarm diaktifkan.');
+    renderAlarms(DATA.orders||[]);
+  }catch(e){say('Tidak dapat mengaktifkan suara alarm.')}
+}
+function beepAlarm(urgent){
+  if(!alarmSoundEnabled||!window._alarmCtx)return;
+  const ctx=window._alarmCtx;
+  const pattern=urgent?[0,180,360,540]:[0,450];
+  pattern.forEach(delay=>{
+    const osc=ctx.createOscillator(),gain=ctx.createGain();
+    osc.type='sine';osc.frequency.value=urgent?1050:820;
+    gain.gain.setValueAtTime(0.0001,ctx.currentTime+delay/1000);
+    gain.gain.exponentialRampToValueAtTime(0.16,ctx.currentTime+delay/1000+0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001,ctx.currentTime+delay/1000+0.13);
+    osc.connect(gain);gain.connect(ctx.destination);
+    osc.start(ctx.currentTime+delay/1000);osc.stop(ctx.currentTime+delay/1000+0.15);
+  });
+}
+function renderAlarms(orders){
+  const now=Date.now(), cfg=DATA.config||{}, alerts=[];
+  orders.filter(x=>!['SELESAI','TERJADWAL'].includes(x.STATUS_PESANAN)).forEach(x=>{
+    const st=x.STATUS_PESANAN;
+    const limit=st==='BARU'?Number(cfg.alertBaruMinutes||10):st==='DIPROSES'?Number(cfg.alertProsesMinutes||30):st==='SIAP DIAMBIL'?Number(cfg.alertSiapMinutes||15):0;
+    if(!limit)return;
+    const stamp=st==='DIPROSES'?(x.WAKTU_MULAI_PROSES||x.WAKTU):(st==='SIAP DIAMBIL'?(x.WAKTU_SIAP_DIAMBIL||x.WAKTU):x.WAKTU);
+    const elapsed=(now-new Date(stamp).getTime())/60000;
+    if(Number.isFinite(elapsed)&&elapsed>=limit){
+      const key=x.ID_TRANSAKSI+'|'+st;
+      alerts.push({x,elapsed,limit,key,urgent:elapsed>=limit+5});
+      if(!alarmSeen.has(key)){alarmSeen.add(key);beepAlarm(elapsed>=limit+5)}
+    }
+  });
+  const box=document.getElementById('alarmList');
+  if(!box)return;
+  box.innerHTML=alerts.length?'<div class="alarm"><b>⚠ '+alerts.length+' pesanan melewati batas waktu</b><br>'+alerts.map(a=>esc(a.x.ID_TRANSAKSI)+' · '+esc(a.x.NAMA_PELANGGAN)+' — '+Math.floor(a.elapsed)+' menit ('+esc(a.x.STATUS_PESANAN)+')').join('<br>')+'</div>':'';
+}
+function card(x,n,scheduled){
+ const st=x.STATUS_PESANAN||'BARU',pc=x.STATUS_BAYAR==='SUDAH DIBAYAR'?'green':x.STATUS_BAYAR==='MENUNGGU VERIFIKASI'?'amber':'';
+ let rawDate=String(x.TANGGAL_AMBIL||'');
+ let dateMatch=rawDate.match(/(\d{4})-(\d{2})-(\d{2})/);
+ let dateLabel=dateMatch?dateMatch[3]+'/'+dateMatch[2]+'/'+dateMatch[1]:'';
+ let timeRaw=String(x.WAKTU_AMBIL||'');
+ let timeMatch=timeRaw.match(/(?:T|\s)?(\d{2}):(\d{2})/);
+ let timeLabel=timeMatch?timeMatch[1]+':'+timeMatch[2]:timeRaw;
+ let pickup=dateLabel?(dateLabel+' '+timeLabel):'Sesuai antrean';
+ let action=scheduled?`<button class="btn" onclick="release('${esc(x.ID_TRANSAKSI)}')">Masukkan antrean</button>`:st==='BARU'?`<button class="btn" onclick="status('${esc(x.ID_TRANSAKSI)}','DIPROSES')">PROSES</button>`:st==='DIPROSES'?`<button class="btn green" onclick="status('${esc(x.ID_TRANSAKSI)}','SIAP DIAMBIL')">SIAP DIAMBIL</button>`:`<button class="btn green" onclick="status('${esc(x.ID_TRANSAKSI)}','SELESAI')">SELESAI — TURUNKAN</button>`;
+ return `<article class="order"><div class="ordertop"><div><div class="muted">POSISI ${n} · ${esc(x.JENIS||'')}</div><h4>${esc(x.ID_TRANSAKSI)} · ${esc(x.NAMA_PELANGGAN)}</h4><p>${money(x.TOTAL)} · ${esc(x.METODE_BAYAR||'')}</p></div><span class="tag ${st==='SIAP DIAMBIL'?'green':st==='DIPROSES'?'amber':'blue'}">${esc(st)}</span></div><div class="tags"><span class="tag ${pc}">${esc(x.STATUS_BAYAR||'BELUM DIBAYAR')}</span></div><p>Pengambilan: <b>${esc(pickup)}</b></p><p>${esc(x.CATATAN||'')}</p><div class="actions">${action}</div></article>`
+}
+function status(id,s){google.script.run.withSuccessHandler(()=>{say(id+' → '+s);load()}).withFailureHandler(e=>say(e.message||e)).updateOrderStatus(id,s)}
+function release(id){google.script.run.withSuccessHandler(()=>{say('Pesanan masuk antrean produksi');load()}).withFailureHandler(e=>say(e.message||e)).releaseScheduledOrder(id)}
+function confirmPay(id){const x=DATA.orders.find(o=>String(o.ID_TRANSAKSI)===id);let received=Number(x&&x.TOTAL)||0;if(x&&String(x.METODE_BAYAR).toLowerCase()==='tunai'){const a=prompt('Uang tunai diterima. Total '+money(x.TOTAL),String(x.TOTAL));if(a===null)return;received=Number(String(a).replace(/\D/g,''));if(received<Number(x.TOTAL)){say('Nominal kurang dari total.');return}}
+ google.script.run.withSuccessHandler(r=>{say('Pembayaran dikonfirmasi. Kembalian '+money(r.change));load()}).withFailureHandler(e=>say(e.message||e)).updatePayment(id,'SUDAH DIBAYAR',received,'')}
+function renderHistory(){const s=(document.getElementById('historySearch').value||'').toLowerCase();const h=DATA.orders.filter(x=>x.STATUS_PESANAN==='SELESAI').filter(x=>(String(x.ID_TRANSAKSI)+String(x.NAMA_PELANGGAN)).toLowerCase().includes(s));document.getElementById('historyList').innerHTML=h.length?'<div class="tablewrap"><table><thead><tr><th>NOMOR</th><th>PELANGGAN</th><th>JENIS</th><th>TOTAL</th><th>PEMBAYARAN</th></tr></thead><tbody>'+h.map(x=>`<tr><td>${esc(x.ID_TRANSAKSI)}</td><td>${esc(x.NAMA_PELANGGAN)}</td><td>${esc(x.JENIS)}</td><td>${money(x.TOTAL)}</td><td>${esc(x.STATUS_BAYAR)}</td></tr>`).join('')+'</tbody></table></div>':'<div class="empty">Belum ada transaksi selesai.</div>'}
+
+function renderReport(){
+ const d=document.getElementById('reportDate').value||new Date().toISOString().slice(0,10);
+ const rows=DATA.orders.filter(x=>String(x.WAKTU||'').slice(0,10)===d && x.STATUS_BAYAR==='SUDAH DIBAYAR');
+ const sum=a=>a.reduce((n,x)=>n+Number(x.TOTAL||0),0);
+ document.getElementById('rTotal').textContent=money(sum(rows));
+ document.getElementById('rOnline').textContent=money(sum(rows.filter(x=>x.JENIS==='ONLINE')));
+ document.getElementById('rOffline').textContent=money(sum(rows.filter(x=>x.JENIS==='OFFLINE')));
+ document.getElementById('reportCount').textContent=rows.length+' transaksi pada '+d;
+}
+function editMenu(sku){
+ const x=(DATA.menuAll||DATA.menu).find(m=>String(m.SKU)===String(sku))||{SKU:'',NAMA:'',HARGA:'',KATEGORI:'Dimsum',STATUS:'AKTIF'};
+ const old=document.getElementById('menuModalBack');if(old)old.remove();
+ const back=document.createElement('div');back.id='menuModalBack';back.className='modalback';
+ back.innerHTML=`<div class="menumodal" role="dialog" aria-modal="true" aria-label="Form menu">
+   <h3>${x.SKU?'Edit menu':'Tambah menu baru'}</h3>
+   <label>Nama produk<input id="edName" value="${esc(x.NAMA)}" placeholder="Nama produk"></label>
+   <label>Harga (angka rupiah)<input id="edPrice" type="number" min="0" value="${esc(x.HARGA)}" placeholder="Contoh: 15000"></label>
+   <label>Kategori<input id="edCategory" value="${esc(x.KATEGORI)}" placeholder="Kategori"></label>
+   <label>Status<select id="edStatus"><option ${x.STATUS==='AKTIF'?'selected':''}>AKTIF</option><option ${x.STATUS==='NONAKTIF'?'selected':''}>NONAKTIF</option></select></label>
+   <div class="modalactions"><button class="btn light" type="button" onclick="closeMenuModal()">Batal</button><button id="saveMenuBtn" class="btn" type="button" onclick="saveMenu('${esc(x.SKU)}')">Simpan</button></div>
+ </div>`;
+ back.addEventListener('click',e=>{if(e.target===back)closeMenuModal()});
+ document.body.appendChild(back);
+ setTimeout(()=>document.getElementById('edName')?.focus(),30);
+}
+function closeMenuModal(){const m=document.getElementById('menuModalBack');if(m)m.remove()}
+function saveMenu(sku){
+ const btn=document.getElementById('saveMenuBtn');
+ const name=document.getElementById('edName').value.trim();
+ const price=Number(document.getElementById('edPrice').value);
+ const category=document.getElementById('edCategory').value.trim();
+ if(!name){say('Nama produk wajib diisi.');return}
+ if(!Number.isFinite(price)||price<0){say('Harga harus berupa angka yang valid.');return}
+ if(!category){say('Kategori wajib diisi.');return}
+ const payload={sku,name,price,category,status:document.getElementById('edStatus').value};
+ btn.disabled=true;btn.classList.add('busy');btn.innerHTML='<span class="spinner"></span>Menyimpan…';
+ google.script.run.withSuccessHandler(()=>{
+   closeMenuModal();
+   say('Menu berhasil disimpan.');
+   // Refresh data di belakang layar setelah modal ditutup agar form terasa responsif.
+   load();
+ }).withFailureHandler(e=>{
+   btn.disabled=false;btn.classList.remove('busy');btn.textContent='Simpan';
+   say(e.message||'Gagal menyimpan menu.');
+ }).saveMenuItem(payload);
+}
+function renderSettings(){const c=DATA.config||{};document.getElementById('cfgCapacity').value=c.capacity||5;document.getElementById('cfgSlot').value=String(c.slotMinutes||30);document.getElementById('cfgAlarm').value=c.alertMinutes||30;const staff=DATA.staff||['Owner'];document.getElementById('staffList').innerHTML=staff.map((x,i)=>`<span class="tag">${esc(x)} <button style="border:0;background:none;cursor:pointer" onclick="removeStaff(${i})">×</button></span>`).join(' ')}
+function addStaff(){const v=document.getElementById('newStaff').value.trim();if(!v)return;DATA.staff=DATA.staff||['Owner'];if(!DATA.staff.includes(v))DATA.staff.push(v);document.getElementById('newStaff').value='';renderSettings()}
+function removeStaff(i){DATA.staff=DATA.staff||[];if(DATA.staff.length<=1){say('Minimal satu nama petugas harus tersedia.');return}DATA.staff.splice(i,1);renderSettings()}
+function saveSettings(){const payload={capacity:document.getElementById('cfgCapacity').value,slotMinutes:document.getElementById('cfgSlot').value,alertMinutes:document.getElementById('cfgAlarm').value,staff:DATA.staff||['Owner']};google.script.run.withSuccessHandler(c=>{say('Pengaturan berhasil disimpan');load()}).withFailureHandler(e=>say(e.message||e)).saveOwnerSettings(payload)}
+document.addEventListener('DOMContentLoaded',()=>{document.getElementById('reportDate').value=new Date().toISOString().slice(0,10);load();setInterval(load,10000)});
+</script>
+</body></html>
