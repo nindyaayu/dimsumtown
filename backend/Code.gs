@@ -67,10 +67,10 @@ function ownerUpdateOrderStatus(token,id,status) {
   assertOwnerSession_(token); return updateOrderStatus(id,status);
 }
 function ownerReleaseScheduledOrder(token,id) {
-  assertOwnerSession_(token); return releaseScheduledOrder(id);
+  assertOwnerSession_(token); return releaseScheduledOrder(id,token);
 }
 function ownerUpdatePayment(token,id,status,amountReceived,proof) {
-  assertOwnerSession_(token); return updatePayment(id,status,amountReceived,proof);
+  assertOwnerSession_(token); return updatePayment(id,status,amountReceived,proof,token);
 }
 /* ===== END OWNER PIN SECURITY ===== */
 
@@ -591,11 +591,13 @@ function updateOrderStatus(id, status) {
   } finally { lock.releaseLock(); }
 }
 
-function releaseScheduledOrder(id) {
+function releaseScheduledOrder(id,ownerToken) {
+  assertOwnerSession_(ownerToken);
   return updateOrderStatus(id,"BARU");
 }
 
-function updatePayment(id, status, amountReceived, proof) {
+function updatePayment(id, status, amountReceived, proof, ownerToken) {
+  if(String(status||"").toUpperCase()==="SUDAH DIBAYAR") assertOwnerSession_(ownerToken);
   const allowed = ["BELUM DIBAYAR","MENUNGGU VERIFIKASI","SUDAH DIBAYAR"];
   if (allowed.indexOf(status) < 0) throw new Error("Status pembayaran tidak valid.");
   const sh = getDb_().getSheetByName("TRANSAKSI");
