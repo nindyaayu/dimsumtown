@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>DIMSUMTOWN</title>
+<meta name="theme-color" content="#c94f38">
+<style>
+:root{color-scheme:light;--red:#c94f38;--ink:#292521;--muted:#81786e;--line:#eee4d9}
+*{box-sizing:border-box}body{margin:0;background:#f7f2eb;color:var(--ink);font-family:Inter,system-ui,-apple-system,"Segoe UI",sans-serif}
+header{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 20px;background:#fff;border-bottom:1px solid var(--line);position:sticky;top:0;z-index:5}
+.brand{display:flex;align-items:center;gap:10px;font-weight:900;letter-spacing:.08em}.logo{width:38px;height:38px;border-radius:12px;background:var(--red);color:#fff;display:grid;place-items:center;font-size:21px}
+nav{display:flex;gap:8px;flex-wrap:wrap}button{border:0;border-radius:10px;padding:10px 14px;background:#f1e8df;color:#594b40;font-weight:800;cursor:pointer}button.active,button:hover{background:var(--red);color:white}
+main{height:calc(100dvh - 66px);min-height:520px}iframe{display:block;width:100%;height:100%;border:0;background:#f7f2eb}
+.note{padding:12px 20px;color:var(--muted);font-size:12px;text-align:center}
+@media(max-width:620px){header{align-items:flex-start;flex-direction:column;padding:10px 12px}.brand{font-size:14px}.logo{width:32px;height:32px}nav{width:100%}nav button{flex:1;padding:10px 7px;font-size:12px}main{height:calc(100dvh - 108px);min-height:480px}}
+</style>
+</head>
+<body>
+<header>
+ <div class="brand"><span class="logo">🥟</span><span>DIMSUMTOWN</span></div>
+ <nav aria-label="Navigasi aplikasi">
+  <button data-page="owner" class="active">Owner</button>
+  <button data-page="kasir">Kasir</button>
+  <button data-page="order">Pesanan Online</button>
+  <button data-page="offline">Pesanan Outlet</button>
+ </nav>
+</header>
+<main><iframe id="app" title="Aplikasi DIMSUMTOWN" src="https://script.google.com/macros/s/AKfycbxvWD6bnlp7N9QTj7eFjL5OBbq-FJBAppM0K1OnK92ZtuHdRElLftibYlf_2OIYK_Mj/exec?page=owner" allow="clipboard-read; clipboard-write"></iframe></main>
+<script>
+const base="https://script.google.com/macros/s/AKfycbxvWD6bnlp7N9QTj7eFjL5OBbq-FJBAppM0K1OnK92ZtuHdRElLftibYlf_2OIYK_Mj/exec";
+const frame=document.getElementById("app");
+const buttons=[...document.querySelectorAll("nav button")];
+function openPage(key){
+ let page=key==="offline"?"order":key;
+ let query=key==="offline"?"?page=order&mode=offline":key==="order"?"?page=order&mode=online":"?page="+page;
+ frame.src=base+query;
+ buttons.forEach(b=>b.classList.toggle("active",b.dataset.page===key));
+}
+buttons.forEach(b=>b.addEventListener("click",()=>openPage(b.dataset.page)));
+</script>
+</body></html>
