@@ -42,6 +42,14 @@ jobs:
           cp frontend/Index.html dist/Index.html
           cp frontend/Kasir.html dist/Kasir.html
           cp frontend/Owner.html dist/Owner.html
+          cat > dist/appsscript.json <<'EOF'
+          {
+            "timeZone": "Asia/Jakarta",
+            "dependencies": {},
+            "exceptionLogging": "STACKDRIVER",
+            "runtimeVersion": "V8"
+          }
+          EOF
           printf '{"scriptId":"%s","rootDir":"."}\n' "$SCRIPT_ID" > dist/.clasp.json
 
       - name: Authenticate clasp
