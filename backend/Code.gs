@@ -32,6 +32,48 @@ function doGet(e) {
     .setXFrameOptionsMode(HtmlService.XFrameOptionsMode.ALLOWALL);
 }
 
+
+/* ===== OWNER PIN SECURITY ===== */
+function initializeOwnerPin() {
+  const props=PropertiesService.getScriptProperties();
+  const pin=String(props.getProperty("OWNER_PIN_SETUP")||"").trim();
+  if(!/^\\d{6,12}$/.test(pin)) throw new Error("Isi OWNER_PIN_SETUP dengan PIN 6-12 digit terlebih dahulu.");
+  const salt=Utilities.getUuid()+Utilities.getUuid();
+  const hash=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,salt+"|"+pin,Utilities.Charset.UTF_8)
+    .map(b=>(b<0?b+256:b).toString(16).padStart(2,"0")).join("");
+  props.setProperty("OWNER_PIN_SALT",salt);
+  props.setProperty("OWNER_PIN_HASH",hash);
+  props.deleteProperty("OWNER_PIN_SETUP");
+  return "PIN Owner berhasil diaktifkan. Hapus nilai OWNER_PIN_SETUP jika masih tersimpan.";
+}
+function verifyOwnerPin(pin) {
+  const props=PropertiesService.getScriptProperties();
+  const salt=props.getProperty("OWNER_PIN_SALT"), expected=props.getProperty("OWNER_PIN_HASH");
+  if(!salt||!expected) throw new Error("PIN Owner belum dikonfigurasi di Script Properties.");
+  const input=String(pin||"").trim();
+  if(!/^\\d{6,12}$/.test(input)) throw new Error("PIN harus 6-12 digit.");
+  const actual=Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,salt+"|"+input,Utilities.Charset.UTF_8)
+    .map(b=>(b<0?b+256:b).toString(16).padStart(2,"0")).join("");
+  if(actual!==expected) throw new Error("PIN Owner salah.");
+  const token=Utilities.getUuid()+Utilities.getUuid();
+  CacheService.getScriptCache().put("OWNER_SESSION_"+token,"1",21600);
+  return {ok:true,token:token};
+}
+function assertOwnerSession_(token) {
+  if(!token || CacheService.getScriptCache().get("OWNER_SESSION_"+String(token))!=="1")
+    throw new Error("Sesi Owner berakhir. Silakan masukkan PIN kembali.");
+}
+function ownerUpdateOrderStatus(token,id,status) {
+  assertOwnerSession_(token); return updateOrderStatus(id,status);
+}
+function ownerReleaseScheduledOrder(token,id) {
+  assertOwnerSession_(token); return releaseScheduledOrder(id);
+}
+function ownerUpdatePayment(token,id,status,amountReceived,proof) {
+  assertOwnerSession_(token); return updatePayment(id,status,amountReceived,proof);
+}
+/* ===== END OWNER PIN SECURITY ===== */
+
 function getDb_() {
   return SpreadsheetApp.openById(SPREADSHEET_ID);
 }
@@ -128,14 +170,16 @@ function promoIsCurrentlyValid_(p, today) {
   return (!start || start <= today) && (!end || end >= today);
 }
 
-function getPromoManagementData() {
+function getPromoManagementData(ownerToken) {
+  assertOwnerSession_(ownerToken);
   const ss=getDb_();
   const details=readObjects_(ss.getSheetByName("DETAIL_PROMO"));
   const promos=readObjects_(ss.getSheetByName("PROMO")).map(p=>Object.assign({},p,{items:details.filter(d=>String(d.ID_PROMO)===String(p.ID_PROMO))}));
   return {menu:readObjects_(ss.getSheetByName("MENU")).filter(x=>String(x.STATUS).toUpperCase()==="AKTIF"),promos:promos};
 }
 
-function savePromo(payload) {
+function savePromo(payload,ownerToken) {
+  assertOwnerSession_(ownerToken);
   if(!payload) throw new Error("Data promo tidak ditemukan.");
   const name=String(payload.name||"").trim();
   const code=String(payload.code||"").trim().toUpperCase().replace(/\s+/g,"");
@@ -183,7 +227,8 @@ function getActiveCashierPromos_() {
     .map(p=>Object.assign({},p,{items:details.filter(d=>String(d.ID_PROMO)===String(p.ID_PROMO))}));
 }
 
-function setPromoStatus(id,status) {
+function setPromoStatus(id,status,ownerToken) {
+  assertOwnerSession_(ownerToken);
   status=String(status||"").toUpperCase();
   if(!["AKTIF","NONAKTIF"].includes(status)) throw new Error("Status promo tidak valid.");
   const sh=getDb_().getSheetByName("PROMO"),row=findRow_(sh,"ID_PROMO",id);
@@ -256,7 +301,8 @@ function clearCashierMasterCache_() {
   c.remove("DIMSUMTOWN_CASHIER_MASTER_FAST_V4");
 }
 
-function getAppData() {
+function getAppData(ownerToken) {
+  assertOwnerSession_(ownerToken);
   const ss = getDb_();
   const cache = CacheService.getScriptCache();
   let master = null;
@@ -711,7 +757,8 @@ function setSetting_(key,value) {
   const row=findRow_(sh,"KUNCI",key);
   if(row) setCellByHeader_(sh,row,"NILAI",String(value)); else sh.appendRow([key,String(value)]);
 }
-function saveOwnerSettings(payload) {
+function saveOwnerSettings(payload,ownerToken) {
+  assertOwnerSession_(ownerToken);
   const cap=Math.max(1,Math.floor(Number(payload.capacity)||5));
   const slot=Number(payload.slotMinutes);
   const alarmBaru=Math.max(1,Math.floor(Number(payload.alertBaruMinutes)||10));
@@ -747,7 +794,8 @@ function saveStaffSettings(staff) {
   log_("DAFTAR PETUGAS DIPERBARUI","-",unique.join(", "));
   return unique;
 }
-function saveMenuItem(payload) {
+function saveMenuItem(payload,ownerToken) {
+  assertOwnerSession_(ownerToken);
   const sh=getDb_().getSheetByName("MENU");
   const sku=String(payload.sku||"").trim();
   const name=String(payload.name||"").trim();
