@@ -1,0 +1,66 @@
+name: Deploy DIMSUMTOWN to Google Apps Script
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "backend/**"
+      - "frontend/**"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dimsumtown-gas-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Install Google clasp
+        run: npm install --global @google/clasp
+
+      - name: Prepare Apps Script files
+        env:
+          SCRIPT_ID: ${{ secrets.GAS_SCRIPT_ID }}
+        run: |
+          test -n "$SCRIPT_ID" || (echo "Missing GAS_SCRIPT_ID secret" && exit 1)
+          mkdir -p dist
+          cp backend/Code.gs dist/Code.gs
+          cp frontend/Index.html dist/Index.html
+          cp frontend/Kasir.html dist/Kasir.html
+          cp frontend/Owner.html dist/Owner.html
+          printf '{"scriptId":"%s","rootDir":"."}\n' "$SCRIPT_ID" > dist/.clasp.json
+
+      - name: Authenticate clasp
+        env:
+          CLASPRC_JSON: ${{ secrets.CLASPRC_JSON }}
+        run: |
+          test -n "$CLASPRC_JSON" || (echo "Missing CLASPRC_JSON secret" && exit 1)
+          mkdir -p "$HOME"
+          printf '%s' "$CLASPRC_JSON" > "$HOME/.clasprc.json"
+          chmod 600 "$HOME/.clasprc.json"
+
+      - name: Push source to Apps Script
+        working-directory: dist
+        run: clasp push --force
+
+      - name: Update existing production deployment
+        working-directory: dist
+        env:
+          DEPLOYMENT_ID: ${{ secrets.GAS_DEPLOYMENT_ID }}
+        run: |
+          test -n "$DEPLOYMENT_ID" || (echo "Missing GAS_DEPLOYMENT_ID secret" && exit 1)
+          clasp deploy --deploymentId "$DEPLOYMENT_ID" --description "GitHub Actions - ${GITHUB_SHA}"
