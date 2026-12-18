@@ -29,13 +29,13 @@
 </head>
 <body>
 <div id="ownerLogin" style="position:fixed;inset:0;background:#f7f2eb;display:flex;align-items:center;justify-content:center;padding:20px;z-index:9999">
-  <form onsubmit="ownerLoginSubmit(event)" style="width:min(380px,100%);background:#fff;border:1px solid #eee4d9;border-radius:20px;padding:28px;box-shadow:0 18px 55px #422b1818">
+  <div style="width:min(380px,100%);background:#fff;border:1px solid #eee4d9;border-radius:20px;padding:28px;box-shadow:0 18px 55px #422b1818">
     <div style="font-size:34px;text-align:center">🥟</div><h2 style="text-align:center;margin:8px 0">DIMSUMTOWN OWNER</h2>
     <p style="text-align:center;color:#81786e;font-size:13px">Masukkan PIN untuk membuka dashboard Owner.</p>
     <input id="ownerPinInput" type="password" inputmode="numeric" autocomplete="current-password" maxlength="12" placeholder="PIN Owner" required style="width:100%;padding:13px;border:1px solid #ddd;border-radius:10px;margin:12px 0">
-    <button id="ownerLoginButton" type="submit" style="width:100%;padding:13px;border:0;border-radius:10px;background:#c94f38;color:#fff;font-weight:800;cursor:pointer">MASUK</button>
+    <button id="ownerLoginButton" type="button" onclick="ownerLoginSubmit(event)" style="width:100%;padding:13px;border:0;border-radius:10px;background:#c94f38;color:#fff;font-weight:800;cursor:pointer">MASUK</button>
     <p id="ownerLoginError" style="color:#b42318;font-size:12px;text-align:center;min-height:18px"></p>
-  </form>
+  </div>
 </div>
 
 <div class="wrap" id="ownerApp" style="display:none">
@@ -83,7 +83,7 @@
 <script>
 let DATA={orders:[],menu:[],config:{}};
 let OWNER_TOKEN='';
-function ownerLoginSubmit(ev){ev.preventDefault();const btn=document.getElementById('ownerLoginButton'),err=document.getElementById('ownerLoginError'),pin=document.getElementById('ownerPinInput').value;btn.disabled=true;btn.textContent='MEMERIKSA...';err.textContent='';google.script.run.withSuccessHandler(r=>{OWNER_TOKEN=r.token;document.getElementById('ownerLogin').style.display='none';document.getElementById('ownerApp').style.display='block';load();setInterval(load,10000)}).withFailureHandler(e=>{err.textContent=e.message||'PIN tidak valid';btn.disabled=false;btn.textContent='MASUK'}).verifyOwnerPin(pin)}
+function ownerLoginSubmit(ev){if(ev&&ev.preventDefault)ev.preventDefault();const btn=document.getElementById('ownerLoginButton'),err=document.getElementById('ownerLoginError'),pin=document.getElementById('ownerPinInput').value;btn.disabled=true;btn.textContent='MEMERIKSA...';err.textContent='';google.script.run.withSuccessHandler(r=>{if(!r||!r.token){err.textContent='Verifikasi berhasil tetapi token sesi tidak diterima.';btn.disabled=false;btn.textContent='MASUK';return}OWNER_TOKEN=r.token;document.getElementById('ownerLogin').style.display='none';document.getElementById('ownerApp').style.display='block';load();setInterval(load,10000)}).withFailureHandler(e=>{err.textContent=e.message||'PIN tidak valid';btn.disabled=false;btn.textContent='MASUK'}).verifyOwnerPin(pin)}
 const money=n=>'Rp'+Number(n||0).toLocaleString('id-ID');
 const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function say(t){const e=document.getElementById('toast');e.textContent=t;e.classList.remove('hide');setTimeout(()=>e.classList.add('hide'),3000)}
