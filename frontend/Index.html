@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <base target="_top">
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>DIMSUMTOWN POS</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js"></script>
+  <style>
+    :root{--ink:#252321;--muted:#817b73;--paper:#fffaf3;--card:#fff;--line:#eee5da;--red:#c94f38;--red2:#a83d2b;--peach:#f8e6dc;--green:#287a55;--amber:#a56b16;--shadow:0 12px 35px rgba(66,43,24,.07)}
+    *{box-sizing:border-box}body{margin:0;background:#f7f2eb;color:var(--ink);font-family:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}
+    button,input,select,textarea{font:inherit}button{cursor:pointer;border:0}
+    .shell{max-width:1240px;margin:auto;padding:24px}
+    .top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:22px}
+    .brand{display:flex;align-items:center;gap:12px}.logo{width:48px;height:48px;border-radius:16px;background:var(--red);color:white;display:grid;place-items:center;font-size:24px;box-shadow:0 8px 18px #c94f3833}
+    .brand h1{font-size:20px;letter-spacing:.08em;margin:0}.brand p{margin:3px 0 0;color:var(--muted);font-size:12px;letter-spacing:.08em}
+    .pill{border-radius:99px;padding:7px 12px;background:#f2e7db;color:#7d5c43;font-size:11px;font-weight:800;letter-spacing:.08em}
+    .tabs{display:flex;gap:8px;background:#eee7de;padding:5px;border-radius:14px;width:max-content;margin-bottom:20px}
+    .tabs button{padding:10px 16px;border-radius:10px;background:transparent;color:#766d63;font-weight:700;font-size:13px}
+    .tabs button.active{background:white;color:var(--red);box-shadow:0 2px 8px #32200d12}
+    .layout{display:grid;grid-template-columns:minmax(0,1.55fr) minmax(280px,.8fr);gap:20px;align-items:start}
+    .panel,.card{background:var(--card);border:1px solid var(--line);border-radius:20px;box-shadow:var(--shadow)}
+    .panel{padding:22px}.panel h2{margin:0 0 5px;font-size:21px}.sub{color:var(--muted);font-size:13px;margin:0 0 20px}
+    .field{margin:14px 0}.field label{display:block;font-size:11px;font-weight:800;letter-spacing:.09em;color:#82786e;margin-bottom:7px}
+    input,select,textarea{width:100%;padding:12px 13px;border:1px solid var(--line);border-radius:11px;background:#fffdfa;color:var(--ink);outline:none}
+    input:focus,select:focus,textarea:focus{border-color:#d88a75;box-shadow:0 0 0 3px #c94f3814}
+    textarea{resize:vertical;min-height:72px}
+    .row{display:flex;gap:12px}.row>*{flex:1;min-width:0}
+    .choice{display:flex;gap:9px;flex-wrap:wrap}.choice label{border:1px solid var(--line);padding:10px 12px;border-radius:11px;display:flex;align-items:center;gap:8px;font-size:13px;font-weight:650;cursor:pointer;background:#fffdfa}.choice input{width:auto;accent-color:var(--red)}
+    .pricebox{background:var(--paper);border:1px dashed #e6c8b9;border-radius:14px;padding:15px;display:flex;justify-content:space-between;align-items:center;margin:18px 0}
+    .pricebox strong{font-size:22px;color:var(--red)}
+    .btn{border-radius:12px;padding:12px 16px;background:var(--red);color:white;font-weight:800;transition:.15s}.btn:hover{background:var(--red2);transform:translateY(-1px)}.btn.secondary{background:#f2e9df;color:#594b40}.btn.green{background:var(--green)}.btn.small{padding:8px 11px;font-size:12px}
+    .sidehero{padding:22px;background:linear-gradient(145deg,#3a2823,#6c3d30);color:#fff;border-radius:20px;min-height:220px;position:relative;overflow:hidden;box-shadow:var(--shadow)}
+    .sidehero:after{content:"🥟";font-size:100px;position:absolute;right:8px;bottom:-15px;opacity:.22;transform:rotate(-15deg)}
+    .sidehero .eyebrow{font-size:10px;letter-spacing:.18em;color:#f3c5ae;font-weight:800}.sidehero h3{font-family:Georgia,serif;font-size:28px;line-height:1.15;max-width:230px;margin:14px 0}.sidehero p{font-size:12px;color:#ead8ce;max-width:210px;line-height:1.6}
+
+    .select-cards{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    .select-card{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:12px;border:1px solid var(--line);border-radius:13px;background:#fffdfa;color:#55483e;font-weight:800;cursor:pointer;text-align:center}
+    .select-card:has(input:checked){border:2px solid var(--red);background:#fff1eb;color:var(--red);box-shadow:0 0 0 3px #c94f3810}
+    .select-card input{width:auto;margin:0;accent-color:var(--red)}
+    .product-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+    .product-card{border:1px solid var(--line);border-radius:14px;padding:12px;background:#fffdfa;display:flex;flex-direction:column;gap:9px}
+    .product-card b{font-size:14px}.product-card .product-price{font-size:12px;color:var(--muted)}
+    .qty-control{display:flex;align-items:center;justify-content:space-between;gap:8px}
+    .qty-control button{width:34px;height:34px;border-radius:10px;background:#f2e9df;color:#6a4737;font-size:20px;font-weight:900}
+    .qty-control button.plus{background:var(--red);color:#fff}
+    @media(max-width:680px){.shell{padding:14px}.layout{grid-template-columns:1fr}.product-grid{grid-template-columns:1fr 1fr}.panel{padding:16px}}
+
+    .summary{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:18px}
+    .metric{background:white;border:1px solid var(--line);border-radius:16px;padding:15px;box-shadow:var(--shadow)}.metric span{font-size:11px;color:var(--muted)}.metric b{display:block;font-size:25px;margin-top:5px}
+    .sectionhead{display:flex;justify-content:space-between;align-items:center;margin:22px 0 12px}.sectionhead h3{margin:0;font-size:16px}.muted{font-size:12px;color:var(--muted)}
+    .order{background:white;border:1px solid var(--line);border-radius:16px;padding:15px;margin-bottom:10px}.order-top{display:flex;justify-content:space-between;gap:12px}.order h4{margin:0;font-size:14px}.order p{margin:5px 0;color:var(--muted);font-size:12px}
+    .tag{display:inline-flex;padding:6px 9px;border-radius:99px;font-size:10px;font-weight:850;letter-spacing:.04em;background:#f1eee9;color:#62594f}.tag.blue{background:#e8f0fa;color:#37618d}.tag.amber{background:#fff1d9;color:#98621a}.tag.green{background:#e4f3e9;color:#287a55}.tag.red{background:#fae7e2;color:#b44431}
+    .order-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}.order-actions button{flex:1;min-width:120px}
+    .empty{padding:28px;text-align:center;color:var(--muted);background:#fffdfa;border:1px dashed var(--line);border-radius:14px}
+    .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#29231f;color:white;padding:12px 18px;border-radius:12px;box-shadow:var(--shadow);z-index:5;font-size:13px;max-width:90vw}
+    .hidden{display:none!important}.statusline{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:9px}
+    .receipt{max-width:380px;margin:15px auto;padding:22px;background:white;border:1px dashed #b9ada1;font-family:ui-monospace,monospace;color:#222}
+    .receipt h2{text-align:center;margin:0}.receipt .center{text-align:center;font-size:11px}.receipt hr{border:0;border-top:1px dashed #aaa;margin:14px 0}.receipt .r{display:flex;justify-content:space-between;font-size:12px;margin:7px 0}
+    @media(max-width:800px){.shell{padding:15px}.layout{grid-template-columns:1fr}.summary{grid-template-columns:repeat(2,1fr)}.panel{padding:17px}.sidehero{min-height:180px}.top{align-items:flex-start}}
+    @media(max-width:430px){.row{gap:8px}.tabs{width:100%}.tabs button{flex:1;padding:10px 7px}.brand h1{font-size:17px}}
+    @media print{
+      @page{size:80mm auto;margin:3mm}
+      body{background:#fff!important;margin:0!important}
+      body *{visibility:hidden!important}
+      #receiptModal,#receiptModal *{visibility:visible!important}
+      #receiptModal{position:absolute!important;inset:0!important;background:#fff!important;padding:0!important;overflow:visible!important}
+      #receiptModal>.panel{max-width:none!important;width:100%!important;margin:0!important;padding:0!important;border:0!important;box-shadow:none!important}
+      #receiptModal>.panel>div:first-child,#receiptModal>.panel>button{display:none!important}
+      .receipt{width:100%!important;max-width:none!important;margin:0!important;padding:2mm!important;border:0!important;box-shadow:none!important;break-inside:avoid;font-size:10px}
+      .receipt h2{font-size:16px}
+    }
+  </style>
+</head>
+<body>
+<div class="shell">
+  <header class="top">
+    <div class="brand"><div class="logo">🥟</div><div><h1>DIMSUMTOWN</h1><p>ORDER • KITCHEN • PAYMENT</p></div></div>
+    <span class="pill">PEMESANAN DIMSUM</span>
+  </header>
+<main id="ownerPage" class="hidden">
+    <div class="summary">
+      <div class="metric"><span>Antrean aktif</span><b id="mActive">0</b></div>
+      <div class="metric"><span>Terjadwal</span><b id="mScheduled">0</b></div>
+      <div class="metric"><span>Siap diambil</span><b id="mReady">0</b></div>
+      <div class="metric"><span>Menunggu verifikasi</span><b id="mVerify">0</b></div>
+    </div>
+    <div class="layout">
+      <section class="panel">
+        <div class="sectionhead"><div><h3>Antrean produksi</h3><div class="muted">Pesanan lama di atas, terbaru di bawah</div></div><button class="btn secondary small" onclick="loadData()">↻ Refresh</button></div>
+        <div id="activeOrders"></div>
+        <div class="sectionhead"><div><h3>Pesanan terjadwal</h3><div class="muted">Menunggu waktu mulai pengerjaan</div></div></div>
+        <div id="scheduledOrders"></div>
+        <div class="sectionhead"><div><h3>Menunggu verifikasi pembayaran</h3><div class="muted">Tetap muncul meskipun pesanan sudah selesai diserahkan</div></div></div>
+        <div id="paymentOrders"></div>
+        <div class="sectionhead"><div><h3>Riwayat selesai</h3><div class="muted">Pesanan yang sudah diserahkan</div></div></div>
+        <div id="historyOrders"></div>
+      </section>
+      <aside>
+        <div class="sidehero"><div class="eyebrow">OWNER CONTROL CENTER</div><h3>Antrean rapi, pelanggan happy.</h3><p>Pantau pesanan masuk, proses produksi, waktu pengambilan, dan pembayaran dari satu tempat.</p></div>
+        <section class="panel" style="margin-top:15px"><h3 style="margin:0 0 8px">Catatan sistem</h3><p class="muted" style="line-height:1.6">Status produksi dan pembayaran dipisahkan. Pesanan yang belum diverifikasi tetap terlihat dan tidak otomatis hilang dari antrean.</p></section>
+      </aside>
+    </div>
+  </main>
+
+  <main id="orderPage" class="hidden">
+    <div class="layout">
+      <section class="panel">
+        <h2>Pesan dimsum favoritmu</h2><p class="sub">Isi pesanan, pilih jadwal pengambilan, lalu kirim ke DIMSUMTOWN.</p>
+        <div class="field"><label>NAMA PELANGGAN</label><input id="customer" placeholder="Nama kamu"></div>
+        <div id="onlineContactFields"><div class="field"><label>NOMOR TELEPON / WHATSAPP</label><input id="customerPhone" type="tel" inputmode="tel" autocomplete="tel" placeholder="Contoh: 081234567890"></div><div class="field"><label>ALAMAT PENGANTARAN</label><textarea id="customerAddress" autocomplete="street-address" placeholder="Nama jalan, nomor rumah, RT/RW, desa/kelurahan, kecamatan"></textarea></div></div>
+        <div class="field"><label>JENIS PEMESANAN</label>
+          <div class="select-card" style="justify-content:flex-start;cursor:default">
+            <strong id="orderModeLabel"><?= orderMode === "OFFLINE" ? "PESANAN LANGSUNG DI OUTLET" : "PESANAN ONLINE" ?></strong>
+          </div>
+        </div>
+        <div id="onlinePaymentFields"><div class="field"><label>METODE PEMBAYARAN</label><div class="select-cards">
+          <label class="select-card"><input type="radio" name="paymentMethod" value="Tunai" checked> Tunai</label>
+          <label class="select-card"><input type="radio" name="paymentMethod" value="QRIS"> QRIS</label>
+          <label class="select-card"><input type="radio" name="paymentMethod" value="Transfer"> Transfer</label>
+        </div></div></div>
+        <div class="field"><label>PILIH PROMO (OPSIONAL)</label><select id="orderPromo" onchange="selectOrderPromo()"><option value="">Tanpa promo — pilih menu manual</option></select><div id="orderPromoInfo" class="muted" style="margin-top:8px;line-height:1.6">Promo aktif dari Owner akan tampil di sini.</div></div>
+        <div class="field"><label>PILIH MENU · TEKAN + UNTUK MENAMBAHKAN</label>
+          <div id="productGrid" class="product-grid"><div class="empty">Memuat menu…</div></div>
+          <div id="cartItems" style="margin-top:12px"></div>
+        </div>
+        <div class="field"><label>CATATAN PESANAN</label><textarea id="note" placeholder="Contoh: saus dipisah, tidak pedas"></textarea></div>
+        <div id="pickupFields">        <div class="field"><label>WAKTU PENGAMBILAN</label>
+          <div class="choice">
+            <label><input type="radio" name="pickupMode" value="QUEUE" checked onchange="toggleManual()"> Sesuai antrean</label>
+            <label><input type="radio" name="pickupMode" value="MANUAL" onchange="toggleManual()"> Tentukan sendiri</label>
+          </div>
+        </div>
+        <div id="manualFields" class="hidden">
+          <div class="row">
+            <div class="field"><label>TANGGAL PENGAMBILAN</label><input type="date" id="pickupDate" onchange="handlePickupDate()"></div>
+            <div class="field" id="pickupTimeField"><label>JAM PENGAMBILAN</label><input type="time" id="pickupTime" step="300" min="11:00" value="" oninput="validatePickupTime(false)" onchange="validatePickupTime(true)" onblur="validatePickupTime(true)"></div>
+          </div>
+          <div id="pickupEstimate" class="notice hidden" style="margin-top:8px"></div>
+        </div>
+        </div>
+        <div class="pricebox"><div><div class="muted">Total pesanan</div><small id="itemCount">0 item</small></div><strong id="totalPrice">Rp0</strong></div>
+        <button class="btn" style="width:100%" onclick="submitOrder()">Kirim pesanan →</button>
+      </section>
+      <aside>
+        <div class="sidehero"><div class="eyebrow">FRESHLY MADE</div><h3>Hangat, enak, dan siap menemani harimu.</h3><p>Pilih jadwal pengambilan yang sesuai. Jika slot penuh, sistem akan menawarkan waktu lain.</p></div>
+        <section class="panel" style="margin-top:15px"><h3 style="margin:0 0 8px">Cara pesan</h3><p class="muted" style="line-height:1.7">① Pilih menu<br>② Tentukan waktu pengambilan<br><?= orderMode === 'OFFLINE' ? '③ Kirim pesanan ke dapur' : '③ Pilih metode pembayaran<br>④ Kirim pesanan; QRIS/Transfer menunggu pemeriksaan Owner' ?></p></section>
+      </aside>
+    </div>
+  </main>
+  <div id="receiptModal" class="hidden" style="position:fixed;inset:0;background:#1d1714a8;z-index:10;overflow:auto;padding:20px">
+    <div class="panel" style="max-width:500px;margin:20px auto">
+      <div style="display:flex;justify-content:space-between;align-items:center"><h3 style="margin:0">Struk pesanan</h3><button class="btn secondary small" onclick="closeReceipt()">Tutup</button></div>
+      <div id="receiptBody"></div>
+      <div class="row" style="margin-top:10px"><button class="btn" style="flex:1" onclick="shareReceipt()">Kirim / Bagikan</button><button class="btn secondary" style="flex:1" onclick="downloadReceipt()">Unduh PNG</button></div>
+      <button class="btn" style="width:100%;margin-top:9px" onclick="window.print()">Cetak struk</button>
+    </div>
+  </div>
+</div>
+<div id="toast" class="toast hidden"></div>
+<script>
+  const ORDER_MODE='<?= orderMode ?>';
+  let APP={menu:[],orders:[],config:{},promos:[]}, cart={}, lastReceipt=null;
+  let selectedOrderPromo=null;
+  const money=n=>'Rp'+Number(n||0).toLocaleString('id-ID');
+  function toast(s){const el=document.getElementById('toast');el.textContent=s;el.classList.remove('hidden');setTimeout(()=>el.classList.add('hidden'),3500)}
+  function showPage(p){document.getElementById('ownerPage').classList.add('hidden');document.getElementById('orderPage').classList.remove('hidden');}
+  function localDateString(d){
+    return new Date(d.getTime()-d.getTimezoneOffset()*60000).toISOString().slice(0,10);
+  }
+  function estimatePickupTime(){
+    const today=localDateString(new Date());
+    const active=(APP.orders||[]).filter(o=>{
+      const st=String(o.STATUS_PESANAN||'').toUpperCase();
+      const raw=o.WAKTU;
+      const created=raw instanceof Date?localDateString(raw):String(raw||'').slice(0,10);
+      return created===today && ['BARU','DIPROSES','SIAP DIAMBIL'].includes(st);
+    }).length;
+    const now=new Date();
+    const opening=new Date(now);opening.setHours(11,0,0,0);
+    const base=now<opening?opening:now;
+    const estimate=new Date(base.getTime()+Math.max(1,active)*20*60000);
+    estimate.setMinutes(Math.ceil(estimate.getMinutes()/5)*5,0,0);
+    const time=String(estimate.getHours()).padStart(2,'0')+':'+String(estimate.getMinutes()).padStart(2,'0');
+    return {time,ahead:active,minutesPerOrder:20};
+  }
+  function toggleManual(){
+    const v=document.querySelector('input[name="pickupMode"]:checked').value;
+    document.getElementById('manualFields').classList.toggle('hidden',v!=='MANUAL');
+    if(v==='MANUAL'){
+      const dateEl=document.getElementById('pickupDate');
+      const today=localDateString(new Date());
+      dateEl.min=today;
+      if(!dateEl.value)dateEl.value=today;
+    }
+    handlePickupDate();
+  }
+  function validatePickupTime(showMessage=true, initialize=false){
+    const dateEl=document.getElementById('pickupDate');
+    const timeEl=document.getElementById('pickupTime');
+    if(!dateEl||!timeEl||!dateEl.value)return true;
+    const today=localDateString(new Date());
+    const minimum=dateEl.value===today?estimatePickupTime().time:'11:00';
+    timeEl.min=minimum;
+
+    const value=String(timeEl.value||'');
+    // When the customer first selects a date, default to the earliest allowed time.
+    // Keep any already-entered time if it is valid and later than the minimum.
+    if(initialize && (!value || value<minimum)){
+      timeEl.value=minimum;
+      timeEl.setCustomValidity('');
+      return true;
+    }
+    if(!value){
+      timeEl.value=minimum;
+      timeEl.setCustomValidity('');
+      return true;
+    }
+    const invalid=value<minimum;
+    if(invalid){
+      timeEl.setCustomValidity('Jam paling awal yang bisa dipilih adalah '+minimum.replace(':','.')+'.');
+      if(showMessage) toast('Tidak bisa memilih sebelum pukul '+minimum.replace(':','.')+'.');
+      return false;
+    }
+    timeEl.setCustomValidity('');
+    return true;
+  }
+  function handlePickupDate(){
+    const dateEl=document.getElementById('pickupDate'), timeEl=document.getElementById('pickupTime');
+    const estimateBox=document.getElementById('pickupEstimate');
+    if(!dateEl||!timeEl)return;
+    const today=localDateString(new Date());
+    dateEl.min=today;
+    const selected=dateEl.value;
+    const isToday=selected===today;
+    const timeField=document.getElementById('pickupTimeField');
+    if(timeField)timeField.classList.remove('hidden');
+    if(estimateBox){
+      estimateBox.classList.toggle('hidden',!selected);
+      if(isToday){
+        const e=estimatePickupTime();
+        estimateBox.innerHTML='<b>Waktu paling cepat: '+e.time+'</b><br><small>Perkiraan 20 menit untuk setiap pesanan aktif di depan antrean ('+e.ahead+' pesanan). Kamu boleh memilih jam setelah waktu tersebut, tetapi tidak bisa lebih awal.</small>';
+      }else if(selected>today){
+        estimateBox.innerHTML='<small>Untuk tanggal berikutnya, pilih jam pengambilan mulai pukul 11.00.</small>';
+      }else{
+        estimateBox.classList.add('hidden');
+      }
+    }
+    if(selected && selected<today){
+      dateEl.setCustomValidity('Tanggal pengambilan tidak boleh sebelum hari ini.');
+      dateEl.reportValidity();
+    }else dateEl.setCustomValidity('');
+    validatePickupTime(false,true);
+  }
+  function loadData(){
+    google.script.run.withSuccessHandler(data=>{APP=data;renderOwner();renderPromoOptions();renderMenu()}).withFailureHandler(e=>toast(e.message||e)).getAppData();
+  }
+  function renderPromoOptions(){
+    const el=document.getElementById('orderPromo');if(!el)return;
+    const promos=(APP.promos||[]).filter(p=>['LANGSUNG','SURPRISE'].includes(String(p.JENIS_PROMO||'').toUpperCase()));
+    el.innerHTML='<option value="">Tanpa promo — pilih menu manual</option>'+promos.map(p=>`<option value="${esc(p.ID_PROMO)}">${esc(p.NAMA_PROMO)} · ${String(p.JENIS_PROMO).toUpperCase()==='SURPRISE'?'PAKET SURPRISE':'PROMO LANGSUNG'}</option>`).join('');
+    selectedOrderPromo=null;renderPromoInfo();
+  }
+  function selectOrderPromo(){const id=document.getElementById('orderPromo').value;selectedOrderPromo=(APP.promos||[]).find(p=>String(p.ID_PROMO)===String(id))||null;const isSurprise=selectedOrderPromo&&String(selectedOrderPromo.JENIS_PROMO).toUpperCase()==='SURPRISE';if(isSurprise)cart={};document.getElementById('pickupFields').classList.toggle('hidden',!!isSurprise);renderPromoInfo();renderMenu();}
+  function renderPromoInfo(){const box=document.getElementById('orderPromoInfo');if(!box)return;if(!selectedOrderPromo){box.textContent='Pilih promo aktif dari Owner, atau lanjutkan dengan menu reguler.';return;}const p=selectedOrderPromo,items=(p.items||[]).map(x=>`${esc(x.NAMA_MENU||x.SKU)} × ${Number(x.QTY)||1}`).join(', ');if(String(p.JENIS_PROMO).toUpperCase()==='SURPRISE'){box.innerHTML=`<b>${esc(p.NAMA_PROMO)}</b> · Paket ${money(p.HARGA_PAKET)}<br>${items}<br><b>Paket disimpan sebagai hak pelanggan.</b> Tidak langsung masuk proses dapur. Nomor WhatsApp wajib diisi.`;}else{box.innerHTML=`<b>${esc(p.NAMA_PROMO)}</b><br>${items}<br>Isi promo langsung diproses setelah pesanan dikirim. Menu tambahan bisa dipilih di bawah.`;}}
+  function renderMenu(){
+    const grid=document.getElementById('productGrid');
+    if(selectedOrderPromo&&String(selectedOrderPromo.JENIS_PROMO).toUpperCase()==='SURPRISE'){grid.innerHTML='<div class="empty">Menu sudah termasuk dalam Paket Surprise. Tidak perlu memilih menu tambahan.</div>';document.getElementById('cartItems').innerHTML='';updateTotal();return}
+    if(!APP.menu||!APP.menu.length){grid.innerHTML='<div class="empty">Menu belum tersedia.</div>';return}
+    grid.innerHTML=APP.menu.map(p=>{const q=cart[p.SKU]||0;return `<div class="product-card"><div><b>${esc(p.NAMA)}</b><div class="product-price">${money(p.HARGA)}</div></div><div class="qty-control"><button type="button" onclick="changeQty('${esc(p.SKU)}',-1)" aria-label="Kurangi">−</button><strong>${q}</strong><button type="button" class="plus" onclick="changeQty('${esc(p.SKU)}',1)" aria-label="Tambah">+</button></div></div>`}).join('');
+    renderCart();
+  }
+  function changeQty(sku,delta){const next=(cart[sku]||0)+delta;if(next<=0)delete cart[sku];else cart[sku]=next;renderMenu();}
+  function renderCart(){
+    const selected=APP.menu.filter(p=>(cart[p.SKU]||0)>0);
+    document.getElementById('cartItems').innerHTML=selected.length?selected.map(p=>`<div class="order" style="display:flex;align-items:center;justify-content:space-between;gap:10px"><div><b>${esc(p.NAMA)}</b><p>${cart[p.SKU]} × ${money(p.HARGA)} = ${money(cart[p.SKU]*Number(p.HARGA))}</p></div><div class="qty-control"><button type="button" onclick="changeQty('${esc(p.SKU)}',-1)">−</button><strong>${cart[p.SKU]}</strong><button type="button" class="plus" onclick="changeQty('${esc(p.SKU)}',1)">+</button></div></div>`).join(''):'<div class="empty">Belum ada menu ditambahkan.</div>';
+    updateTotal();
+  }
+  function updateTotal(){let total=0,count=0;APP.menu.forEach(p=>{let q=cart[p.SKU]||0;total+=Number(p.HARGA)*q;count+=q});if(selectedOrderPromo){if(String(selectedOrderPromo.JENIS_PROMO).toUpperCase()==='SURPRISE'){total=Number(selectedOrderPromo.HARGA_PAKET)||0;count=(selectedOrderPromo.items||[]).reduce((n,x)=>n+(Number(x.QTY)||0),0);}else{(selectedOrderPromo.items||[]).forEach(x=>{const q=Number(x.QTY)||0;const role=String(x.PERAN||'BELI').toUpperCase();const price=role==='BONUS'?0:(String(x.JENIS_PENAWARAN)==='HARGA_KHUSUS'?Number(x.HARGA_PROMO)||0:Number(x.HARGA_NORMAL)||0);total+=price*q;count+=q;});}}document.getElementById('totalPrice').textContent=money(total);document.getElementById('itemCount').textContent=count+' item'}
+  function renderOwner(){
+    const active=APP.orders.filter(o=>!['SELESAI'].includes(o.STATUS_PESANAN)&&o.STATUS_PESANAN!=='TERJADWAL');
+    const scheduled=APP.orders.filter(o=>o.STATUS_PESANAN==='TERJADWAL');
+    const history=APP.orders.filter(o=>o.STATUS_PESANAN==='SELESAI').reverse();
+    document.getElementById('mActive').textContent=active.length;
+    document.getElementById('mScheduled').textContent=scheduled.length;
+    document.getElementById('mReady').textContent=active.filter(o=>o.STATUS_PESANAN==='SIAP DIAMBIL').length;
+    document.getElementById('mVerify').textContent=APP.orders.filter(o=>o.STATUS_BAYAR==='MENUNGGU VERIFIKASI').length;
+    document.getElementById('activeOrders').innerHTML=active.length?active.map((o,i)=>orderCard(o,i+1,false)).join(''):'<div class="empty">Antrean produksi kosong 🎉</div>';
+    document.getElementById('scheduledOrders').innerHTML=scheduled.length?scheduled.map((o,i)=>orderCard(o,i+1,true)).join(''):'<div class="empty">Belum ada pesanan terjadwal.</div>';
+    const pending=APP.orders.filter(o=>o.STATUS_BAYAR==='MENUNGGU VERIFIKASI');
+    document.getElementById('paymentOrders').innerHTML=pending.length?pending.map(o=>`<div class="order"><div class="order-top"><div><h4>${esc(o.ID_TRANSAKSI)} · ${esc(o.NAMA_PELANGGAN)}</h4><p>${esc(o.STATUS_PESANAN)} · ${money(o.TOTAL)}</p></div><span class="tag amber">MENUNGGU VERIFIKASI</span></div><div class="order-actions"><button class="btn green small" onclick="verifyPayment('${esc(o.ID_TRANSAKSI)}')">Konfirmasi pembayaran</button><button class="btn secondary small" onclick="showReceipt('${esc(o.ID_TRANSAKSI)}')">Lihat struk</button></div></div>`).join(''):'<div class="empty">Tidak ada pembayaran yang menunggu verifikasi.</div>';
+    document.getElementById('historyOrders').innerHTML=history.length?history.slice(0,12).map(o=>`<div class="order"><div class="order-top"><div><h4>${esc(o.ID_TRANSAKSI)} · ${esc(o.NAMA_PELANGGAN)}</h4><p>${esc(o.JENIS)} · ${money(o.TOTAL)} · ${esc(o.STATUS_BAYAR)}</p></div><span class="tag green">SELESAI</span></div><div class="order-actions"><button class="btn secondary small" onclick="showReceipt('${esc(o.ID_TRANSAKSI)}')">Lihat struk</button></div></div>`).join(''):'<div class="empty">Belum ada riwayat selesai.</div>';
+  }
+  function orderCard(o,n,isScheduled){
+    const status=o.STATUS_PESANAN||'BARU', payment=o.STATUS_BAYAR||'BELUM DIBAYAR';
+    const statusClass=status==='DIPROSES'?'amber':status==='SIAP DIAMBIL'?'green':status==='TERJADWAL'?'blue':'blue';
+    const payClass=payment==='SUDAH DIBAYAR'?'green':payment==='MENUNGGU VERIFIKASI'?'amber':'';
+    const pickup=o.TANGGAL_AMBIL?new Date(o.TANGGAL_AMBIL+'T00:00:00').toLocaleDateString('id-ID')+' '+o.WAKTU_AMBIL:'Sesuai antrean';
+    let action='';
+    if(isScheduled) action=`<button class="btn small" onclick="releaseOrder('${esc(o.ID_TRANSAKSI)}')">Masukkan antrean</button>`;
+    else if(status==='BARU') action=`<button class="btn small" onclick="changeStatus('${esc(o.ID_TRANSAKSI)}','DIPROSES')">PROSES</button>`;
+    else if(status==='DIPROSES') action=`<button class="btn green small" onclick="changeStatus('${esc(o.ID_TRANSAKSI)}','SIAP DIAMBIL')">SIAP DIAMBIL</button>`;
+    else if(status==='SIAP DIAMBIL') action=`<button class="btn green small" onclick="changeStatus('${esc(o.ID_TRANSAKSI)}','SELESAI')">SELESAI — TURUNKAN</button>`;
+    const payAction=payment!=='SUDAH DIBAYAR'?`<button class="btn secondary small" onclick="verifyPayment('${esc(o.ID_TRANSAKSI)}')">Konfirmasi pembayaran</button>`:'';
+    return `<article class="order"><div class="order-top"><div><div class="muted">POSISI ${n} · ${esc(o.JENIS||'')}</div><h4>${esc(o.ID_TRANSAKSI)} · ${esc(o.NAMA_PELANGGAN)}</h4><p>${esc(o.KODE_PESANAN||'')} · ${money(o.TOTAL)}</p></div><span class="tag ${statusClass}">${esc(status)}</span></div><div class="statusline"><span class="tag ${payClass}">${esc(payment)}</span><span class="tag">${esc(o.METODE_BAYAR||'')}</span></div><p>Pengambilan: <b>${esc(pickup)}</b></p>${o.NO_TELEPON?`<p>WhatsApp: <b><a href="https://wa.me/${String(o.NO_TELEPON).replace(/\D/g,'').replace(/^0/,'62')}" target="_blank">${esc(o.NO_TELEPON)}</a></b></p>`:''}${o.ALAMAT?`<p>Alamat: ${esc(o.ALAMAT)}</p>`:''}<p>${esc(o.CATATAN||'')}</p><div class="order-actions">${action}${payAction}<button class="btn secondary small" onclick="showReceipt('${esc(o.ID_TRANSAKSI)}')">Struk</button></div></article>`;
+  }
+  function changeStatus(id,status){google.script.run.withSuccessHandler(()=>{toast(id+' → '+status);loadData()}).withFailureHandler(e=>toast(e.message||e)).updateOrderStatus(id,status)}
+  function releaseOrder(id){google.script.run.withSuccessHandler(()=>{toast('Pesanan dimasukkan ke antrean');loadData()}).withFailureHandler(e=>toast(e.message||e)).releaseScheduledOrder(id)}
+  function verifyPayment(id){
+    const order=APP.orders.find(o=>String(o.ID_TRANSAKSI)===String(id));
+    if(!order){toast('Data pesanan tidak ditemukan.');return}
+    let received=Number(order.TOTAL)||0;
+    if(String(order.METODE_BAYAR).toLowerCase()==='tunai'){
+      const answer=prompt('Masukkan uang tunai yang diterima (Rp). Total: '+money(order.TOTAL),String(order.TOTAL));
+      if(answer===null)return;
+      received=Number(String(answer).replace(/[^0-9]/g,''));
+      if(!Number.isFinite(received)||received<Number(order.TOTAL)){toast('Uang diterima kurang dari total tagihan.');return}
+    }
+    google.script.run.withSuccessHandler(res=>{toast('Pembayaran dikonfirmasi. Kembalian: '+money(res.change));loadData()}).withFailureHandler(e=>toast(e.message||e)).updatePayment(id,'SUDAH DIBAYAR',received,'');
+  }
+  function toggleOnlinePayment(){
+    const payment=document.getElementById('onlinePaymentFields');
+    if(payment) payment.classList.toggle('hidden',ORDER_MODE==='OFFLINE');
+    const contact=document.getElementById('onlineContactFields');
+    if(contact) contact.classList.toggle('hidden',ORDER_MODE==='OFFLINE');
+    const pickup=document.getElementById('pickupFields');
+    if(pickup) pickup.classList.toggle('hidden',ORDER_MODE==='OFFLINE');
+  }
+  function submitOrder(){
+    const customer=document.getElementById('customer').value.trim();
+    const items=APP.menu.filter(p=>(cart[p.SKU]||0)>0).map(p=>({sku:p.SKU,qty:cart[p.SKU]}));
+    const isSurprise=selectedOrderPromo&&String(selectedOrderPromo.JENIS_PROMO).toUpperCase()==='SURPRISE';
+    if(!customer||(!items.length&&!selectedOrderPromo)){toast('Isi nama pelanggan dan pilih minimal satu menu atau promo.');return}
+    const customerPhone=ORDER_MODE==='ONLINE'?document.getElementById('customerPhone').value.trim():'';
+    const customerAddress=ORDER_MODE==='ONLINE'?document.getElementById('customerAddress').value.trim():'';
+    if(ORDER_MODE==='ONLINE' && (!customerPhone||(!customerAddress&&!isSurprise))){toast('Nomor WhatsApp wajib diisi'+(isSurprise?' untuk Paket Surprise.':' dan alamat pengantaran wajib diisi.'));return}
+    if(ORDER_MODE==='ONLINE' && customerPhone.replace(/\D/g,'').length<9){toast('Nomor telepon/WhatsApp belum valid.');return}
+    let pickupMode=ORDER_MODE==='OFFLINE'?'QUEUE':document.querySelector('input[name="pickupMode"]:checked').value;
+    if(!isSurprise && ORDER_MODE==='ONLINE' && pickupMode==='MANUAL' && !validatePickupTime(true))return;
+    const selectedType=ORDER_MODE;const payload={customer,customerPhone,customerAddress,items,type:selectedType,method:selectedType==='OFFLINE'?'Belum dipilih':document.querySelector('input[name="paymentMethod"]:checked').value,note:document.getElementById('note').value,pickupMode:isSurprise?'QUEUE':pickupMode,pickupDate:isSurprise?'':document.getElementById('pickupDate').value,pickupTime:isSurprise?'':document.getElementById('pickupTime').value,promoId:selectedOrderPromo?selectedOrderPromo.ID_PROMO:''};
+    google.script.run.withSuccessHandler(res=>{
+      if(!res.ok&&res.full){let msg=res.message+(res.alternatives&&res.alternatives.length?'\nAlternatif: '+res.alternatives.join(', '):'\nBelum ada alternatif tersedia.');const choice=prompt(msg+'\\nKetik salah satu jam alternatif untuk mencoba lagi:');if(choice&&res.alternatives.includes(choice)){payload.pickupTime=choice;google.script.run.withSuccessHandler(r=>finishOrder(r)).withFailureHandler(e=>toast(e.message||e)).saveOrder(payload)}else toast(msg);return}
+      finishOrder(res);
+    }).withFailureHandler(e=>toast(e.message||e)).saveOrder(payload);
+  }
+  function finishOrder(res){
+    if(!res.ok){toast(res.message||'Pesanan belum dapat disimpan');return}
+    // Tampilkan struk langsung dari respons saveOrder; jangan menunggu refresh data.
+    renderReceiptData(res);
+    toast('Pesanan '+res.id+' berhasil masuk!');
+    cart={};
+    if(document.getElementById('orderPromo'))document.getElementById('orderPromo').value='';selectedOrderPromo=null;document.getElementById('pickupFields').classList.remove('hidden');renderPromoInfo();
+    document.getElementById('customer').value='';
+    if(document.getElementById('customerPhone'))document.getElementById('customerPhone').value='';
+    if(document.getElementById('customerAddress'))document.getElementById('customerAddress').value='';
+    document.getElementById('note').value='';
+    document.querySelectorAll('input[name="pickupMode"]').forEach(el=>{el.checked=el.value==='QUEUE'});
+    renderMenu();
+    // Sinkronisasi dashboard berjalan setelah struk sudah tampil.
+    setTimeout(()=>loadData(),0);
+  }
+  function renderReceiptData(data){
+    const o=data.order,items=data.items||[];
+    const dt=o.WAKTU?new Date(o.WAKTU).toLocaleString('id-ID'):'';
+    document.getElementById('receiptBody').innerHTML=`<div class="receipt" id="receiptCapture"><h2>DIMSUMTOWN</h2><div class="center">BUKTI PESANAN</div><hr><div class="r"><span>No. Pesanan</span><b>${esc(o.ID_TRANSAKSI)}</b></div><div class="r"><span>Nama</span><b>${esc(o.NAMA_PELANGGAN)}</b></div>${String(o.JENIS||'').toUpperCase()==='ONLINE'&&o.NO_TELEPON?`<div class="r"><span>WhatsApp</span><b>${esc(o.NO_TELEPON)}</b></div>`:''}${String(o.JENIS||'').toUpperCase()==='ONLINE'&&o.ALAMAT?`<div class="r" style="align-items:flex-start"><span>Alamat pengantaran</span><b style="max-width:65%;text-align:right;white-space:normal;overflow-wrap:anywhere">${esc(o.ALAMAT)}</b></div>`:''}<div class="r"><span>Waktu</span><span>${esc(dt)}</span></div>${o.NAMA_PROMO?`<div class="r"><span>Promo</span><b>${esc(o.NAMA_PROMO)}</b></div>`:''}<hr>${items.map(it=>`<div class="r"><span>${esc(it.NAMA_PRODUK)} x ${it.QTY}</span><b>${money(it.TOTAL_BARIS)}</b></div>`).join('')}<hr><div class="r"><b>TOTAL</b><b>${money(o.TOTAL)}</b></div><div class="r"><span>Metode</span><span>${esc(o.METODE_BAYAR)}</span></div><div class="r"><span>Pembayaran</span><b>${esc(o.STATUS_BAYAR)}</b></div>${String(o.MODE_PENGERJAAN||'')==='KEEP_SURPRISE'?`<hr><div class="center"><b>PAKET SURPRISE DISIMPAN</b><br>Hak paket aktif setelah pembayaran dikonfirmasi. Pengambilan dijadwalkan terpisah minimal H-1.</div>`:''}<div class="center" style="margin-top:16px">Terima kasih sudah memesan!<br>Semoga harimu menyenangkan.</div></div>`;
+    lastReceipt=o.ID_TRANSAKSI;
+    document.getElementById('receiptModal').classList.remove('hidden');
+  }
+  function showReceipt(id){
+    google.script.run.withSuccessHandler(data=>renderReceiptData(data))
+      .withFailureHandler(e=>toast(e.message||e)).getOrderDetails(id);
+  }
+  async function makeReceiptBlob(){
+    const el=document.getElementById('receiptCapture');
+    if(!el||!window.html2canvas)throw new Error('Fitur gambar struk belum termuat. Periksa koneksi internet.');
+    const canvas=await html2canvas(el,{scale:2,backgroundColor:'#ffffff'});
+    return await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));
+  }
+  async function downloadReceipt(){
+    try{const blob=await makeReceiptBlob();const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download=(lastReceipt||'DIMSUMTOWN')+'.png';a.click();URL.revokeObjectURL(url);toast('Struk PNG berhasil diunduh.')}
+    catch(e){toast(e.message||'Gagal membuat gambar struk.')}
+  }
+  async function shareReceipt(){
+    try{
+      const blob=await makeReceiptBlob();const file=new File([blob],(lastReceipt||'DIMSUMTOWN')+'.png',{type:'image/png'});
+      if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Struk '+lastReceipt,text:'Struk pesanan DIMSUMTOWN'});}
+      else{await downloadReceipt();toast('Perangkat ini belum mendukung kirim gambar langsung. PNG diunduh, silakan lampirkan ke WhatsApp atau aplikasi lain.');}
+    }catch(e){if(e.name!=='AbortError')toast(e.message||'Gagal membagikan struk.')}
+  }
+  function closeReceipt(){document.getElementById('receiptModal').classList.add('hidden')}
+  function esc(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
+  document.addEventListener('DOMContentLoaded',()=>{
+    const today=new Date();const local=new Date(today.getTime()-today.getTimezoneOffset()*60000).toISOString().slice(0,10);
+    document.getElementById('pickupDate').min=local;document.getElementById('pickupDate').value=local;document.getElementById('pickupTime').min='11:00';document.getElementById('pickupTime').value='11:00';
+    loadData();
+    showPage('order');
+    toggleOnlinePayment();
+    setInterval(loadData,30000);
+  });
+</script>
+</body>
+</html>
