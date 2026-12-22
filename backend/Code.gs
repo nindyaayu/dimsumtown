@@ -292,7 +292,7 @@ function getCashierOrders() {
     const o={}; headers.forEach((h,i)=>o[h]=serialize_(r[i])); return normalizeOrder_(o);
   });
   orders.sort((a,b)=>String(a.WAKTU).localeCompare(String(b.WAKTU)));
-  return {orders:orders};
+  return {orders:orders, config:getConfig_()};
 }
 
 function clearCashierMasterCache_() {
