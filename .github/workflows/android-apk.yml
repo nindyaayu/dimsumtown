@@ -42,7 +42,7 @@ jobs:
               <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
               '''
           if "android.permission.BLUETOOTH_CONNECT" not in s:
-              s = s.replace(marker, marker + "\\n    " + permissions)
+              s = s.replace(marker, marker + "\n    " + permissions)
           p.write_text(s)
           PY
 
