@@ -35,7 +35,9 @@ class _PosHomeState extends State<PosHome> {
   final api = PosApi();
   final printer = PrinterService();
   List<Map<String, dynamic>> products = [];
+  List<Map<String, dynamic>> promos = [];
   List<Map<String, dynamic>> cart = [];
+  String? selectedPromoId;
   List<String> staff = [];
   String selectedStaff = '';
   String category = 'Semua';
@@ -65,9 +67,12 @@ class _PosHomeState extends State<PosHome> {
       final data = await api.call('getCashierMasterData');
       final menu = (data['menu'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
       final names = (data['staff'] as List? ?? []).map((e) => e.toString()).toList();
+      final promoRows = (data['promos'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
       if (!mounted) return;
       setState(() {
         products = menu;
+        promos = promoRows;
+        if (selectedPromoId != null && !promoRows.any((p) => p['ID_PROMO'].toString() == selectedPromoId)) selectedPromoId = null;
         staff = names;
         if (selectedStaff.isEmpty && names.isNotEmpty) selectedStaff = names.first;
         outlet = (data['config'] is Map ? data['config']['outlet'] : null)?.toString() ?? outlet;
@@ -87,7 +92,32 @@ class _PosHomeState extends State<PosHome> {
   List<Map<String, dynamic>> get visibleProducts => products.where((p) =>
       category == 'Semua' || (p['KATEGORI'] ?? 'Lainnya').toString() == category).toList();
 
-  num get total => cart.fold<num>(0, (sum, item) => sum + (num.tryParse(item['HARGA'].toString()) ?? 0) * (item['qty'] as int));
+  Map<String, dynamic>? get selectedPromo {
+    for (final p in promos) {
+      if (p['ID_PROMO']?.toString() == selectedPromoId) return p;
+    }
+    return null;
+  }
+
+  bool get isSurprisePromo => (selectedPromo?['JENIS_PROMO'] ?? '').toString().toUpperCase() == 'SURPRISE';
+
+  num get total {
+    num value = cart.fold<num>(0, (sum, item) =>
+        sum + (num.tryParse(item['HARGA']?.toString() ?? '') ?? 0) * (item['qty'] as int));
+    final promo = selectedPromo;
+    if (promo == null) return value;
+    if (isSurprisePromo) return (num.tryParse(promo['HARGA_PAKET']?.toString() ?? '') ?? 0) + value;
+    final rows = (promo['items'] as List? ?? []).whereType<Map>();
+    for (final row in rows) {
+      final qty = num.tryParse(row['QTY']?.toString() ?? '') ?? 0;
+      final role = (row['PERAN'] ?? '').toString().toUpperCase();
+      final offer = (row['JENIS_PENAWARAN'] ?? '').toString().toUpperCase();
+      final normal = num.tryParse(row['HARGA_NORMAL']?.toString() ?? '') ?? 0;
+      final special = num.tryParse(row['HARGA_PROMO']?.toString() ?? '') ?? normal;
+      value += qty * (role == 'BONUS' ? 0 : offer == 'HARGA_KHUSUS' ? special : normal);
+    }
+    return value;
+  }
 
   void _add(Map<String, dynamic> product) {
     setState(() {
@@ -106,12 +136,13 @@ class _PosHomeState extends State<PosHome> {
   }
 
   Future<void> _checkout() async {
-    if (cart.isEmpty) return;
+    if (cart.isEmpty && selectedPromo == null) return;
     if (selectedStaff.isEmpty) {
       _message('Pilih nama petugas terlebih dahulu.');
       return;
     }
     final customer = TextEditingController();
+    final phone = TextEditingController();
     final note = TextEditingController();
     final paid = TextEditingController(text: total.toStringAsFixed(0));
     String method = 'Tunai';
@@ -120,7 +151,11 @@ class _PosHomeState extends State<PosHome> {
       builder: (context) => StatefulBuilder(builder: (context, setDialog) => AlertDialog(
         title: const Text('Pembayaran'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: customer, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Nama pelanggan (opsional)', hintText: 'Kosongkan jika tidak diperlukan', helperText: 'Boleh dikosongkan')), 
+          TextField(controller: customer, textCapitalization: TextCapitalization.words, decoration: InputDecoration(labelText: isSurprisePromo ? 'Nama pelanggan *' : 'Nama pelanggan (opsional)', hintText: 'Nama pelanggan')),
+          if (isSurprisePromo) ...[
+            const SizedBox(height: 10),
+            TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Nomor WhatsApp *', hintText: 'Contoh: 081234567890')),
+          ], 
           const SizedBox(height: 10),
           TextField(controller: note, maxLines: 2, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(labelText: 'Catatan pesanan (opsional)', hintText: 'Contoh: tanpa saus, ambil jam 15.00', helperText: 'Catatan akan tersimpan bersama transaksi')),
           const SizedBox(height: 12),
@@ -134,6 +169,7 @@ class _PosHomeState extends State<PosHome> {
           TextField(controller: paid, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Uang diterima')),
           const SizedBox(height: 8),
           Align(alignment: Alignment.centerLeft, child: Text('Total: Rp ${total.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.bold))),
+          if (selectedPromo != null) Align(alignment: Alignment.centerLeft, child: Text('Promo: ${selectedPromo!['NAMA_PROMO']}', style: const TextStyle(color: Color(0xFFB4532A)))),
         ]),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
@@ -142,6 +178,10 @@ class _PosHomeState extends State<PosHome> {
       )),
     );
     if (ok != true) return;
+    if (isSurprisePromo && (customer.text.trim().isEmpty || phone.text.replaceAll(RegExp(r'\\D'), '').length < 8)) {
+      _message('Nama pelanggan dan nomor WhatsApp wajib diisi untuk Paket Surprise.');
+      return;
+    }
     final amount = num.tryParse(paid.text) ?? 0;
     if (method == 'Tunai' && amount < total) {
       _message('Uang diterima kurang dari total.');
@@ -152,6 +192,8 @@ class _PosHomeState extends State<PosHome> {
       final savedCart = cart.map((e) => {...e}).toList();
       final result = await api.call('saveCashierOrder', {
         'customer': customer.text.trim(),
+        'phone': phone.text.trim(),
+        'promoId': selectedPromoId,
         'note': note.text.trim(),
         'createdBy': selectedStaff,
         'method': method,
@@ -166,7 +208,7 @@ class _PosHomeState extends State<PosHome> {
         'TOTAL_BARIS': (num.parse(e['HARGA'].toString()) * (e['qty'] as int)),
       }).toList()).whereType<Map>().toList();
       if (!mounted) return;
-      setState(() => cart.clear());
+      setState(() { cart.clear(); selectedPromoId = null; });
       _showReceiptPreview(
         transactionId: txId,
         customer: customer.text.trim().isEmpty ? 'Pelanggan umum' : customer.text.trim(),
@@ -349,6 +391,8 @@ class _PosHomeState extends State<PosHome> {
       ),
       body: selectedTab == 1
           ? OrdersPage(api: api)
+          : selectedTab == 2
+              ? SurprisePickupPage(api: api, staff: selectedStaff)
           : loading && products.isEmpty
               ? const Center(child: CircularProgressIndicator())
               : error != null && products.isEmpty
@@ -360,6 +404,7 @@ class _PosHomeState extends State<PosHome> {
         destinations: const [
           NavigationDestination(icon: Icon(Icons.point_of_sale_outlined), selectedIcon: Icon(Icons.point_of_sale), label: 'Kasir'),
           NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Pesanan'),
+          NavigationDestination(icon: Icon(Icons.card_giftcard_outlined), selectedIcon: Icon(Icons.card_giftcard), label: 'Pengambilan'),
         ],
       ),
     );
@@ -434,8 +479,38 @@ class _PosHomeState extends State<PosHome> {
       Padding(padding: const EdgeInsets.all(16), child: Row(children: [
         const Expanded(child: Text('Pesanan', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
         Text('${cart.length} item', style: const TextStyle(color: Colors.black54)),
-        IconButton(onPressed: () => setState(() => cart.clear()), icon: const Icon(Icons.delete_outline), tooltip: 'Kosongkan'),
+        IconButton(onPressed: () => setState(() { cart.clear(); selectedPromoId = null; }), icon: const Icon(Icons.delete_outline), tooltip: 'Kosongkan'),
       ])),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: DropdownButtonFormField<String?>(
+          value: selectedPromoId,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Promo / Paket Surprise', prefixIcon: Icon(Icons.local_offer_outlined)),
+          hint: const Text('Tanpa promo'),
+          items: [
+            const DropdownMenuItem<String?>(value: null, child: Text('Tanpa promo')),
+            ...promos.map((p) => DropdownMenuItem<String?>(
+              value: p['ID_PROMO']?.toString(),
+              child: Text('${p['KODE_PROMO'] ?? ''} · ${p['NAMA_PROMO'] ?? 'Promo'}', overflow: TextOverflow.ellipsis),
+            )),
+          ],
+          onChanged: (value) => setState(() => selectedPromoId = value),
+        ),
+      ),
+      if (selectedPromo != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: const Color(0xFFFFF1E8), borderRadius: BorderRadius.circular(10)),
+            child: Text(isSurprisePromo
+              ? 'Paket Surprise · Hak menu disimpan untuk dijadwalkan pengambilannya.'
+              : 'Promo aktif · ${(selectedPromo!['items'] as List? ?? []).length} komponen menu.',
+              style: const TextStyle(fontSize: 12, color: Color(0xFF8C482B))),
+          ),
+        ),
       if (compact)
         SizedBox(height: 104, child: _cartItems())
       else
