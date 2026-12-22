@@ -120,6 +120,10 @@ class _PosHomeState extends State<PosHome> {
   }
 
   void _add(Map<String, dynamic> product) {
+    if (isSurprisePromo) {
+      _message('Paket Surprise dibeli sebagai paket tersendiri. Hapus promo Surprise jika ingin menambah menu lain.');
+      return;
+    }
     setState(() {
       final sku = product['SKU'].toString();
       final i = cart.indexWhere((e) => e['SKU'].toString() == sku);
@@ -495,7 +499,10 @@ class _PosHomeState extends State<PosHome> {
               child: Text('${p['KODE_PROMO'] ?? ''} · ${p['NAMA_PROMO'] ?? 'Promo'}', overflow: TextOverflow.ellipsis),
             )),
           ],
-          onChanged: (value) => setState(() => selectedPromoId = value),
+          onChanged: (value) => setState(() {
+            selectedPromoId = value;
+            if ((promos.firstWhere((p) => p['ID_PROMO']?.toString() == value, orElse: () => {})['JENIS_PROMO'] ?? '').toString().toUpperCase() == 'SURPRISE') cart.clear();
+          }),
         ),
       ),
       if (selectedPromo != null)
@@ -985,7 +992,7 @@ class _SurprisePickupPageState extends State<SurprisePickupPage> {
     setState(() { loading = true; error = null; rights = []; });
     try {
       final data = await widget.api.call('findSurpriseRights', {'phone': value});
-      final rows = (data['rights'] ?? data['data'] ?? data['items'] ?? data['result'] ?? data)
+      final rows = (data['rights'] ?? data['data'] ?? data['items'] ?? data['result'] ?? data['value'])
           as List? ?? [];
       if (!mounted) return;
       setState(() => rights = rows.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList());
