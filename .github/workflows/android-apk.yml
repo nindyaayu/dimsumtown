@@ -29,6 +29,25 @@ jobs:
         working-directory: android-pos
         run: flutter create --platforms=android --org id.dimsumtown .
 
+      - name: Configure Android Bluetooth permissions
+        working-directory: android-pos
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          block = """
+              <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+              <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+              <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+              <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+              <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+          """
+          marker = '<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
+          s = s.replace(marker, marker + block)
+          p.write_text(s)
+          PY
+
       - name: Add Bluetooth permissions
         working-directory: android-pos
         run: |
