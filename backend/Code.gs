@@ -877,7 +877,7 @@ function getOwnerReport(ownerToken, startDate, endDate) {
   assertOwnerSession_(ownerToken);
   const start = String(startDate || "").trim();
   const end = String(endDate || "").trim();
-  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(start) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(end) || start > end) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(start) || !/^\d{4}-\d{2}-\d{2}$/.test(end) || start > end) {
     throw new Error("Rentang tanggal laporan tidak valid.");
   }
   const sh = getDb_().getSheetByName("TRANSAKSI");
