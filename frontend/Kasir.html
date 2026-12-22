@@ -192,14 +192,83 @@ function setStatus(id,s){
    say(e.message||'Gagal memperbarui status. Coba lagi.');
  }).updateOrderStatus(id,s);
 }
-function renderReceiptData(o,it,id){document.getElementById('receiptBody').innerHTML=`<div class="receipt" id="receiptCapture"><h2>DIMSUMTOWN</h2><div style="text-align:center;font-size:11px">STRUK TRANSAKSI KASIR</div><hr><div class="r"><span>No. Transaksi</span><b>${esc(id||o.ID_TRANSAKSI)}</b></div><div class="r"><span>Pelanggan</span><b>${esc(o.NAMA_PELANGGAN)}</b></div>${o.NO_TELEPON?`<div class="r"><span>WhatsApp</span><b>${esc(o.NO_TELEPON)}</b></div>`:''}${String(o.JENIS||'').toUpperCase()==='ONLINE'&&o.ALAMAT?`<div class="r" style="align-items:flex-start"><span>Alamat</span><b style="max-width:65%;text-align:right;white-space:normal;overflow-wrap:anywhere">${esc(o.ALAMAT)}</b></div>`:''}<div class="r"><span>Petugas</span><b>${esc(o.DIBUAT_OLEH)}</b></div>${o.KODE_PROMO?`<div class="r"><span>Promo</span><b>${esc(o.KODE_PROMO)} · ${esc(o.NAMA_PROMO||"")}</b></div>`:""}${o.surprisePurchase?`<hr><div style="font-weight:bold;text-align:center">PAKET SURPRISE · HAK DISIMPAN</div><div class="r"><span>Hak paket dibeli</span><b>${it.reduce((n,x)=>n+Number(x.QTY||0),0)} porsi</b></div><div class="r"><span>Sudah diambil</span><b>0 porsi</b></div><div class="r"><b>Sisa hak</b><b>${it.reduce((n,x)=>n+Number(x.QTY||0),0)} porsi</b></div><div class="r"><span>Status</span><b>DISIMPAN · BELUM DIPROSES</b></div>`:''}<div class="r"><span>Waktu</span><span>${new Date(o.WAKTU).toLocaleString('id-ID')}</span></div><hr>${it.map(x=>`<div class="r"><span>${esc(x.NAMA_PRODUK)} × ${x.QTY}</span><b>${money(x.TOTAL_BARIS)}</b></div>`).join('')}<hr><div class="r"><b>TOTAL</b><b>${money(o.TOTAL)}</b></div>${o.surprisePickup?`<hr><div style="font-weight:bold;text-align:center;margin:8px 0">RINCIAN PENGAMBILAN SURPRISE</div><div class="r"><span>Pengambilan kali ini</span><b>${Number(o.surprisePickup.qty||0)} porsi</b></div><div class="r"><span>Total hak paket</span><b>${Number(o.surprisePickup.awal||0)} porsi</b></div><div class="r"><span>Total sudah diambil</span><b>${Number(o.surprisePickup.terpakai||0)} porsi</b></div><div class="r"><b>Sisa hak</b><b>${Number(o.surprisePickup.sisa||0)} porsi</b></div><div class="r"><span>Status pengambilan</span><b>${esc(o.surprisePickup.status||'')}</b></div>`:''}<div class="r"><span>Metode</span><span>${esc(o.METODE_BAYAR)}</span></div><div class="r"><span>Status</span><b>${esc(o.STATUS_BAYAR)}</b></div><div class="r"><span>Uang diterima</span><span>${money(o.UANG_DITERIMA)}</span></div><div class="r"><span>Kembalian</span><span>${money(o.KEMBALIAN)}</span></div><div style="text-align:center;margin-top:15px;font-size:11px">Terima kasih sudah berbelanja!</div></div>`;document.getElementById('receiptModal').classList.remove('hidden')}
+let currentReceiptData=null;
+function renderReceiptData(o,it,id){currentReceiptData={order:o,items:it||[],id:id||o.ID_TRANSAKSI};document.getElementById('receiptBody').innerHTML=`<div class="receipt" id="receiptCapture"><h2>DIMSUMTOWN</h2><div style="text-align:center;font-size:11px">STRUK TRANSAKSI KASIR</div><hr><div class="r"><span>No. Transaksi</span><b>${esc(id||o.ID_TRANSAKSI)}</b></div><div class="r"><span>Pelanggan</span><b>${esc(o.NAMA_PELANGGAN)}</b></div>${o.NO_TELEPON?`<div class="r"><span>WhatsApp</span><b>${esc(o.NO_TELEPON)}</b></div>`:''}${String(o.JENIS||'').toUpperCase()==='ONLINE'&&o.ALAMAT?`<div class="r" style="align-items:flex-start"><span>Alamat</span><b style="max-width:65%;text-align:right;white-space:normal;overflow-wrap:anywhere">${esc(o.ALAMAT)}</b></div>`:''}<div class="r"><span>Petugas</span><b>${esc(o.DIBUAT_OLEH)}</b></div>${o.KODE_PROMO?`<div class="r"><span>Promo</span><b>${esc(o.KODE_PROMO)} · ${esc(o.NAMA_PROMO||"")}</b></div>`:""}${o.surprisePurchase?`<hr><div style="font-weight:bold;text-align:center">PAKET SURPRISE · HAK DISIMPAN</div><div class="r"><span>Hak paket dibeli</span><b>${it.reduce((n,x)=>n+Number(x.QTY||0),0)} porsi</b></div><div class="r"><span>Sudah diambil</span><b>0 porsi</b></div><div class="r"><b>Sisa hak</b><b>${it.reduce((n,x)=>n+Number(x.QTY||0),0)} porsi</b></div><div class="r"><span>Status</span><b>DISIMPAN · BELUM DIPROSES</b></div>`:''}<div class="r"><span>Waktu</span><span>${new Date(o.WAKTU).toLocaleString('id-ID')}</span></div><hr>${it.map(x=>`<div class="r"><span>${esc(x.NAMA_PRODUK)} × ${x.QTY}</span><b>${money(x.TOTAL_BARIS)}</b></div>`).join('')}<hr><div class="r"><b>TOTAL</b><b>${money(o.TOTAL)}</b></div>${o.surprisePickup?`<hr><div style="font-weight:bold;text-align:center;margin:8px 0">RINCIAN PENGAMBILAN SURPRISE</div><div class="r"><span>Pengambilan kali ini</span><b>${Number(o.surprisePickup.qty||0)} porsi</b></div><div class="r"><span>Total hak paket</span><b>${Number(o.surprisePickup.awal||0)} porsi</b></div><div class="r"><span>Total sudah diambil</span><b>${Number(o.surprisePickup.terpakai||0)} porsi</b></div><div class="r"><b>Sisa hak</b><b>${Number(o.surprisePickup.sisa||0)} porsi</b></div><div class="r"><span>Status pengambilan</span><b>${esc(o.surprisePickup.status||'')}</b></div>`:''}<div class="r"><span>Metode</span><span>${esc(o.METODE_BAYAR)}</span></div><div class="r"><span>Status</span><b>${esc(o.STATUS_BAYAR)}</b></div><div class="r"><span>Uang diterima</span><span>${money(o.UANG_DITERIMA)}</span></div><div class="r"><span>Kembalian</span><span>${money(o.KEMBALIAN)}</span></div><div style="text-align:center;margin-top:15px;font-size:11px">Terima kasih sudah berbelanja!</div></div>`;document.getElementById('receiptModal').classList.remove('hidden')}
 function openReceiptData(o,it){renderReceiptData(o,it,o.ID_TRANSAKSI);cart={};renderMenu();renderCart();document.getElementById('received').value='';document.getElementById('customer').value='';say('Transaksi tersimpan.')}
 function showReceipt(id){google.script.run.withSuccessHandler(d=>{renderReceiptData(Object.assign({},d.order,{surprisePickup:d.surprisePickup||null}),d.items||[],id)}).withFailureHandler(e=>say(e.message||e)).getOrderDetails(id)}
 function closeReceipt(){document.getElementById('receiptModal').classList.add('hidden')}
 function getReceiptPaperWidth(){const saved=localStorage.getItem('dimsumtown_receipt_width');return saved==='80'?'80':'58'}
 function saveReceiptPaperWidth(value){const width=value==='80'?'80':'58';localStorage.setItem('dimsumtown_receipt_width',width);applyReceiptPaperWidth(width)}
 function applyReceiptPaperWidth(value){const width=value==='80'?'80':'58';const select=document.getElementById('receiptPaperWidth');if(select)select.value=width;let style=document.getElementById('receiptDynamicPrintStyle');if(!style){style=document.createElement('style');style.id='receiptDynamicPrintStyle';document.head.appendChild(style)}style.textContent='@media print{@page{size:'+width+'mm auto;margin:3mm}:root{--receipt-content-width:'+(Number(width)-6)+'mm}}'}
-function printReceipt(){applyReceiptPaperWidth(getReceiptPaperWidth());const done=()=>{document.getElementById('receiptModal').classList.add('hidden');loadData();window.removeEventListener('afterprint',done)};window.addEventListener('afterprint',done);window.print();}
+function receiptText(text,opts={}){return Object.assign({type:'text',text:String(text==null?'':text)},opts)}
+function receiptRow(left,right,opts={}){return Object.assign({type:'row',left:String(left==null?'':left),right:String(right==null?'':right)},opts)}
+function buildCleanterReceipt(){
+ const data=currentReceiptData;if(!data)throw new Error('Data struk tidak ditemukan. Buka struk transaksi terlebih dahulu.');
+ const o=data.order||{},items=data.items||[],content=[];
+ content.push(receiptText('DIMSUMTOWN',{align:'center',bold:true,size:'large'}));
+ content.push(receiptText('STRUK TRANSAKSI KASIR',{align:'center',size:'small'}));
+ content.push({type:'divider'});
+ content.push(receiptRow('No. Transaksi',data.id||o.ID_TRANSAKSI||''));
+ content.push(receiptRow('Pelanggan',o.NAMA_PELANGGAN||''));
+ if(o.NO_TELEPON)content.push(receiptRow('WhatsApp',o.NO_TELEPON));
+ if(String(o.JENIS||'').toUpperCase()==='ONLINE'&&o.ALAMAT){content.push(receiptText('Alamat: '+o.ALAMAT));}
+ content.push(receiptRow('Petugas',o.DIBUAT_OLEH||'—'));
+ if(o.KODE_PROMO)content.push(receiptRow('Promo',String(o.KODE_PROMO)+(o.NAMA_PROMO?' · '+o.NAMA_PROMO:'')));
+ if(o.surprisePurchase){
+  content.push({type:'divider'});
+  content.push(receiptText('PAKET SURPRISE · HAK DISIMPAN',{align:'center',bold:true}));
+  const hak=items.reduce((n,x)=>n+Number(x.QTY||0),0);
+  content.push(receiptRow('Hak paket dibeli',hak+' porsi'));
+  content.push(receiptRow('Sudah diambil','0 porsi'));
+  content.push(receiptRow('Sisa hak',hak+' porsi',{bold:true}));
+  content.push(receiptRow('Status','DISIMPAN'));
+ }
+ content.push(receiptRow('Waktu',o.WAKTU?new Date(o.WAKTU).toLocaleString('id-ID'):''));
+ content.push({type:'divider'});
+ items.forEach(x=>content.push(receiptRow(String(x.NAMA_PRODUK||'Menu')+' × '+Number(x.QTY||0),money(x.TOTAL_BARIS))));
+ content.push({type:'divider'});
+ content.push(receiptRow('TOTAL',money(o.TOTAL),{bold:true}));
+ if(o.surprisePickup){
+  content.push({type:'divider'});
+  content.push(receiptText('RINCIAN PENGAMBILAN SURPRISE',{align:'center',bold:true}));
+  content.push(receiptRow('Pengambilan kali ini',Number(o.surprisePickup.qty||0)+' porsi'));
+  content.push(receiptRow('Total hak paket',Number(o.surprisePickup.awal||0)+' porsi'));
+  content.push(receiptRow('Total sudah diambil',Number(o.surprisePickup.terpakai||0)+' porsi'));
+  content.push(receiptRow('Sisa hak',Number(o.surprisePickup.sisa||0)+' porsi',{bold:true}));
+  content.push(receiptRow('Status',o.surprisePickup.status||''));
+ }
+ content.push(receiptRow('Metode',o.METODE_BAYAR||''));
+ content.push(receiptRow('Status',o.STATUS_BAYAR||''));
+ content.push(receiptRow('Uang diterima',money(o.UANG_DITERIMA)));
+ content.push(receiptRow('Kembalian',money(o.KEMBALIAN)));
+ content.push({type:'divider'});
+ content.push(receiptText('Terima kasih sudah berbelanja!',{align:'center'}));
+ content.push({type:'feed',lines:3});
+ return content;
+}
+async function printReceipt(){
+ const btn=document.querySelector('#receiptModal button[onclick="printReceipt()"]');
+ if(btn){btn.disabled=true;btn.textContent='Mengirim…';}
+ try{
+  if(!currentReceiptData)throw new Error('Data struk tidak ditemukan. Silakan buka ulang struk.');
+  const width=Number(getReceiptPaperWidth())===80?80:58;
+  const payload={paperWidth:width,cut:true,reference:String(currentReceiptData.id||'DIMSUMTOWN').slice(0,64),dedupe:true,content:buildCleanterReceipt()};
+  const response=await fetch('http://localhost:9100/print',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+  const result=await response.json().catch(()=>({}));
+  if(!response.ok)throw new Error(result.fix||result.detail||result.error||('Gagal mengirim ke printer (HTTP '+response.status+').'));
+  if(result.status!=='printed')throw new Error('Perintah cetak belum dikonfirmasi. Periksa aplikasi Cleanter sebelum mencoba lagi.');
+  say('Struk berhasil dikirim ke RPP02N.');
+  document.getElementById('receiptModal').classList.add('hidden');
+  loadData();
+ }catch(e){
+  const msg=String(e&&e.message||e);
+  if(/Failed to fetch|NetworkError|Load failed/i.test(msg)){
+   say('Cleanter tidak dapat diakses. Pastikan Cleanter terbuka, printer terhubung, lalu izinkan akses lokal jika diminta Brave.');
+  }else say(msg);
+ }finally{
+  if(btn){btn.disabled=false;btn.textContent='Cetak struk';}
+ }
+}
 async function shareReceipt(){try{let el=document.getElementById('receiptCapture');if(!window.html2canvas)throw new Error('Komponen struk belum termuat.');let canvas=await html2canvas(el,{scale:2,backgroundColor:'#fff'});let blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/png'));let file=new File([blob],(lastId||'DIMSUMTOWN')+'.png',{type:'image/png'});if(navigator.canShare&&navigator.canShare({files:[file]})){await navigator.share({files:[file],title:'Struk '+lastId,text:'Struk transaksi DIMSUMTOWN'});say('Pilih WhatsApp atau aplikasi tujuan untuk membagikan struk.')}else{let url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=file.name;a.click();URL.revokeObjectURL(url);say('Perangkat tidak mendukung bagikan langsung; PNG diunduh sebagai alternatif.')}}catch(e){if(e.name!=='AbortError')say(e.message||'Gagal membagikan struk.')}}
 
 let selectedSurpriseRight=null;
