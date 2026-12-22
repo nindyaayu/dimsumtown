@@ -137,6 +137,60 @@ class PrinterService {
     if (!ok) throw Exception('Gagal mengirim struk ke printer.');
   }
 
+
+  Future<void> printPickupReceipt({
+    required int paperMm,
+    required String outlet,
+    required String transactionId,
+    required String customer,
+    required String phone,
+    required List<Map<String, dynamic>> items,
+    required String pickupDate,
+    required String pickupTime,
+    required String staff,
+    String? mac,
+  }) async {
+    await ensureConnected(mac: mac);
+    final cols = widths[paperMm] ?? 32;
+    final out = <int>[0x1B, 0x40, 0x1B, 0x61, 0x01];
+    out.addAll(_text(outlet.toUpperCase()));
+    out.addAll([10]);
+    out.addAll(_text('BUKTI PENGAMBILAN'));
+    out.addAll([10]);
+    out.addAll(_text('PAKET SURPRISE'));
+    out.addAll([10, 0x1B, 0x61, 0x00]);
+    out.addAll(_text(List.filled(cols, '-').join()));
+    out.addAll([10]);
+    out.addAll(_text('No: $transactionId'));
+    out.addAll([10]);
+    out.addAll(_text('Pelanggan: $customer'));
+    out.addAll([10]);
+    out.addAll(_text('WhatsApp: $phone'));
+    out.addAll([10]);
+    out.addAll(_text(List.filled(cols, '-').join()));
+    out.addAll([10]);
+    for (final item in items) {
+      final name = (item['name'] ?? item['NAMA_PRODUK'] ?? item['NAMA_MENU'] ?? 'Menu').toString();
+      final qty = num.tryParse((item['qty'] ?? item['QTY'] ?? 1).toString()) ?? 1;
+      out.addAll(_text(name.length > cols ? name.substring(0, cols) : name));
+      out.addAll([10]);
+      out.addAll(_text('Jumlah: ${qty.toStringAsFixed(0)}'));
+      out.addAll([10]);
+    }
+    out.addAll(_text(List.filled(cols, '-').join()));
+    out.addAll([10]);
+    out.addAll(_text('Jadwal: $pickupDate $pickupTime'));
+    out.addAll([10]);
+    out.addAll(_text('Status: SUDAH DIAMBIL'));
+    out.addAll([10]);
+    out.addAll(_text('Diserahkan oleh: $staff'));
+    out.addAll([10, 10, 0x1B, 0x61, 0x01]);
+    out.addAll(_text('Terima kasih'));
+    out.addAll([10, 10, 10, 10]);
+    final ok = await PrintBluetoothThermal.writeBytes(out);
+    if (!ok) throw Exception('Gagal mengirim bukti pengambilan ke printer.');
+  }
+
   String _rupiah(num value) {
     final s = value.round().toString();
     final b = StringBuffer();
