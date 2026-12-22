@@ -92,10 +92,8 @@ class _PosHomeState extends State<PosHome> {
           _knownNewOrderIds.add(order['ID_TRANSAKSI'].toString());
         }
       }
-      if (_firstAlarmSnapshot) {
-        _firstAlarmSnapshot = false;
-        return;
-      }
+      final suppressInitialNewOrderAlert = _firstAlarmSnapshot;
+      _firstAlarmSnapshot = false;
       final now = DateTime.now();
       final cfg = data['config'] is Map ? Map<String, dynamic>.from(data['config']) : <String, dynamic>{};
       final overdue = <String>[];
@@ -113,10 +111,10 @@ class _PosHomeState extends State<PosHome> {
         }
       }
       if (_warnedOverdue.length > 500) _warnedOverdue.clear();
-      if ((fresh.isNotEmpty || overdue.isNotEmpty) && mounted) {
+      if (((!suppressInitialNewOrderAlert && fresh.isNotEmpty) || overdue.isNotEmpty) && mounted) {
         SystemSound.play(SystemSoundType.alert);
         final message = [
-          if (fresh.isNotEmpty) '${fresh.length} pesanan baru masuk',
+          if (!suppressInitialNewOrderAlert && fresh.isNotEmpty) '${fresh.length} pesanan baru masuk',
           if (overdue.isNotEmpty) 'Melewati batas: ${overdue.join(', ')}',
         ].join(' · ');
         ScaffoldMessenger.of(context).showSnackBar(
