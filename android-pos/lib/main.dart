@@ -101,6 +101,32 @@ class _PosHomeState extends State<PosHome> {
 
   bool get isSurprisePromo => (selectedPromo?['JENIS_PROMO'] ?? '').toString().toUpperCase() == 'SURPRISE';
 
+  List<Map<String, dynamic>> get promoItems =>
+      (selectedPromo?['items'] as List? ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+
+  int get displayedItemCount => cart.length + promoItems.length;
+
+  List<Map<String, dynamic>> get checkoutItems {
+    if (isSurprisePromo || selectedPromo == null) {
+      return cart.map((e) => {'sku': e['SKU'], 'qty': e['qty']}).toList();
+    }
+    final quantities = <String, int>{};
+    for (final row in promoItems) {
+      final sku = row['SKU']?.toString() ?? '';
+      quantities[sku] = (quantities[sku] ?? 0) +
+          (int.tryParse(row['QTY']?.toString() ?? '') ?? 1);
+    }
+    for (final row in cart) {
+      final sku = row['SKU']?.toString() ?? '';
+      quantities[sku] = (quantities[sku] ?? 0) +
+          ((row['qty'] as int?) ?? 0);
+    }
+    return quantities.entries.map((e) => {'sku': e.key, 'qty': e.value}).toList();
+  }
+
   num get total {
     num value = cart.fold<num>(0, (sum, item) =>
         sum + (num.tryParse(item['HARGA']?.toString() ?? '') ?? 0) * (item['qty'] as int));
@@ -202,7 +228,7 @@ class _PosHomeState extends State<PosHome> {
         'createdBy': selectedStaff,
         'method': method,
         'amountReceived': amount,
-        'items': savedCart.map((e) => {'sku': e['SKU'], 'qty': e['qty']}).toList(),
+        'items': isSurprisePromo ? <Map<String, dynamic>>[] : checkoutItems,
       });
       final prefs = await SharedPreferences.getInstance();
       final auto = prefs.getBool('auto_print') ?? true;
@@ -482,7 +508,7 @@ class _PosHomeState extends State<PosHome> {
     child: Column(mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max, children: [
       Padding(padding: const EdgeInsets.all(16), child: Row(children: [
         const Expanded(child: Text('Pesanan', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
-        Text('${cart.length} item', style: const TextStyle(color: Colors.black54)),
+        Text('${displayedItemCount} item', style: const TextStyle(color: Colors.black54)),
         IconButton(onPressed: () => setState(() { cart.clear(); selectedPromoId = null; }), icon: const Icon(Icons.delete_outline), tooltip: 'Kosongkan'),
       ])),
       Padding(
@@ -529,7 +555,7 @@ class _PosHomeState extends State<PosHome> {
         ]),
         const SizedBox(height: 12),
         SizedBox(width: double.infinity, height: 50, child: FilledButton.icon(
-          onPressed: cart.isEmpty || loading ? null : _checkout,
+          onPressed: (cart.isEmpty && selectedPromo == null) || loading ? null : _checkout,
           icon: const Icon(Icons.point_of_sale),
           label: Text(loading ? 'Memproses...' : 'Bayar · Rp ${total.toStringAsFixed(0)}'),
         )),
@@ -537,26 +563,68 @@ class _PosHomeState extends State<PosHome> {
     ]),
   );
 
-  Widget _cartItems() => cart.isEmpty
-      ? const Center(child: Text('Belum ada menu dipilih', style: TextStyle(color: Colors.black45)))
-      : ListView.separated(
-          shrinkWrap: true,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
-          itemCount: cart.length,
-          separatorBuilder: (_, __) => const Divider(height: 12),
-          itemBuilder: (context, i) {
-            final item = cart[i];
-            return Row(children: [
+  Widget _cartItems() {
+    if (cart.isEmpty && promoItems.isEmpty) {
+      return const Center(child: Text('Belum ada menu dipilih', style: TextStyle(color: Colors.black45)));
+    }
+    return ListView(
+      shrinkWrap: true,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      children: [
+        if (selectedPromo != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              isSurprisePromo ? 'ISI PAKET SURPRISE' : 'MENU DALAM PROMO',
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF9A512F)),
+            ),
+          ),
+        ...promoItems.map((item) {
+          final qty = int.tryParse(item['QTY']?.toString() ?? '') ?? 1;
+          final bonus = (item['PERAN'] ?? '').toString().toUpperCase() == 'BONUS';
+          final special = (item['JENIS_PENAWARAN'] ?? '').toString().toUpperCase() == 'HARGA_KHUSUS';
+          final normal = num.tryParse(item['HARGA_NORMAL']?.toString() ?? '') ?? 0;
+          final price = isSurprisePromo ? 0 : bonus ? 0 : special
+              ? (num.tryParse(item['HARGA_PROMO']?.toString() ?? '') ?? normal)
+              : normal;
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Row(children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(item['NAMA_MENU']?.toString() ?? 'Menu', style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(bonus ? 'BONUS PROMO' : 'Qty $qty · Rp ${price.toStringAsFixed(0)}',
+                    style: const TextStyle(color: Colors.black54, fontSize: 12)),
+              ])),
+              Text(bonus || isSurprisePromo ? 'GRATIS' : 'Rp ${(price * qty).toStringAsFixed(0)}',
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
+            ]),
+          );
+        }),
+        if (cart.isNotEmpty && selectedPromo != null)
+          const Padding(
+            padding: EdgeInsets.only(top: 8, bottom: 4),
+            child: Text('TAMBAHAN MENU', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.black54)),
+          ),
+        ...cart.asMap().entries.map((entry) {
+          final i = entry.key;
+          final item = entry.value;
+          final price = num.tryParse(item['HARGA']?.toString() ?? '') ?? 0;
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Row(children: [
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(item['NAMA'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
-                Text('Rp ${item['HARGA']}', style: const TextStyle(color: Colors.black54, fontSize: 12)),
+                Text('Rp ${price.toStringAsFixed(0)}', style: const TextStyle(color: Colors.black54, fontSize: 12)),
               ])),
               IconButton(onPressed: () => _qty(i, -1), icon: const Icon(Icons.remove_circle_outline)),
               Text(item['qty'].toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
               IconButton(onPressed: () => _qty(i, 1), icon: const Icon(Icons.add_circle_outline)),
-            ]);
-          },
-        );
+            ]),
+          );
+        }),
+      ],
+    );
+  }
 }
 
 
