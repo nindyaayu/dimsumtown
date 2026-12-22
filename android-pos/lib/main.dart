@@ -469,6 +469,14 @@ class _PosHomeState extends State<PosHome> {
         ]),
         actions: [
           IconButton(onPressed: _refresh, icon: const Icon(Icons.refresh), tooltip: 'Muat ulang'),
+          if (isOwner)
+            IconButton(
+              onPressed: () => setState(() { ownerToken = null; if (selectedTab == 3) selectedTab = 0; }),
+              icon: const Icon(Icons.logout),
+              tooltip: 'Keluar Owner',
+            )
+          else
+            IconButton(onPressed: _ownerLogin, icon: const Icon(Icons.admin_panel_settings_outlined), tooltip: 'Login Owner'),
           IconButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SettingsPage(api: api, printer: printer))).then((_) => _loadLocal()), icon: const Icon(Icons.settings_outlined), tooltip: 'Pengaturan'),
           const SizedBox(width: 8),
         ],
@@ -477,6 +485,8 @@ class _PosHomeState extends State<PosHome> {
           ? OrdersPage(api: api)
           : selectedTab == 2
               ? SurprisePickupPage(api: api, staff: selectedStaff)
+              : selectedTab == 3 && isOwner
+                  ? OwnerDashboardPage(api: api, ownerToken: ownerToken!)
           : loading && products.isEmpty
               ? const Center(child: CircularProgressIndicator())
               : error != null && products.isEmpty
@@ -485,13 +495,50 @@ class _PosHomeState extends State<PosHome> {
       bottomNavigationBar: NavigationBar(
         selectedIndex: selectedTab,
         onDestinationSelected: (index) => setState(() => selectedTab = index),
-        destinations: const [
-          NavigationDestination(icon: Icon(Icons.point_of_sale_outlined), selectedIcon: Icon(Icons.point_of_sale), label: 'Kasir'),
-          NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Pesanan'),
-          NavigationDestination(icon: Icon(Icons.card_giftcard_outlined), selectedIcon: Icon(Icons.card_giftcard), label: 'Pengambilan'),
+        destinations: [
+          const NavigationDestination(icon: Icon(Icons.point_of_sale_outlined), selectedIcon: Icon(Icons.point_of_sale), label: 'Kasir'),
+          const NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Pesanan'),
+          const NavigationDestination(icon: Icon(Icons.card_giftcard_outlined), selectedIcon: Icon(Icons.card_giftcard), label: 'Pengambilan'),
+          if (isOwner)
+            const NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard), label: 'Owner'),
         ],
       ),
     );
+  }
+
+  Future<void> _ownerLogin() async {
+    final pin = TextEditingController();
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Login Owner'),
+        content: TextField(
+          controller: pin,
+          autofocus: true,
+          obscureText: true,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'PIN Owner', hintText: 'Masukkan PIN Owner'),
+          onSubmitted: (_) => Navigator.pop(ctx, true),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Masuk')),
+        ],
+      ),
+    );
+    if (accepted != true) { pin.dispose(); return; }
+    try {
+      final result = await api.call('ownerLogin', {'pin': pin.text.trim()});
+      final token = result['token']?.toString() ?? '';
+      if (token.isEmpty) throw Exception('Sesi Owner tidak diterima server.');
+      if (!mounted) return;
+      setState(() { ownerToken = token; selectedTab = 3; });
+      _message('Login Owner berhasil.');
+    } catch (e) {
+      _message(e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      pin.dispose();
+    }
   }
 
   Widget _connectionError() => Center(child: ConstrainedBox(
@@ -1260,5 +1307,106 @@ class _SurprisePickupPageState extends State<SurprisePickupPage> {
             ),
       ),
     ]),
+  );
+}
+
+
+class OwnerDashboardPage extends StatefulWidget {
+  final PosApi api;
+  final String ownerToken;
+  const OwnerDashboardPage({super.key, required this.api, required this.ownerToken});
+  @override
+  State<OwnerDashboardPage> createState() => _OwnerDashboardPageState();
+}
+
+class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
+  bool loading = true;
+  String? error;
+  Map<String, dynamic> data = {};
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() { loading = true; error = null; });
+    try {
+      final result = await widget.api.call('getOwnerData', {'ownerToken': widget.ownerToken});
+      if (!mounted) return;
+      setState(() { data = result; loading = false; });
+    } catch (e) {
+      if (mounted) setState(() { error = e.toString().replaceFirst('Exception: ', ''); loading = false; });
+    }
+  }
+
+  String money(dynamic v) => 'Rp ${(num.tryParse(v?.toString() ?? '') ?? 0).toStringAsFixed(0)}';
+
+  @override
+  Widget build(BuildContext context) {
+    final orders = (data['orders'] as List? ?? []).whereType<Map>().toList();
+    final menu = (data['menuAll'] as List? ?? []).whereType<Map>().toList();
+    final now = DateTime.now();
+    final todayOrders = orders.where((o) {
+      final d = DateTime.tryParse((o['WAKTU'] ?? '').toString());
+      return d != null && d.year == now.year && d.month == now.month && d.day == now.day;
+    }).toList();
+    final revenue = todayOrders.fold<num>(0, (s, o) => s + (num.tryParse(o['TOTAL']?.toString() ?? '') ?? 0));
+    final completed = todayOrders.where((o) => (o['STATUS_PESANAN'] ?? '').toString().toUpperCase() == 'SELESAI').length;
+    final pending = todayOrders.where((o) => (o['STATUS_PESANAN'] ?? '').toString().toUpperCase() != 'SELESAI').length;
+    return RefreshIndicator(
+      onRefresh: _load,
+      child: ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Row(children: [
+            const Expanded(child: Text('Dashboard Owner', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900))),
+            IconButton(onPressed: loading ? null : _load, icon: const Icon(Icons.refresh)),
+          ]),
+          if (loading) const LinearProgressIndicator(),
+          if (error != null) Card(child: Padding(padding: const EdgeInsets.all(14), child: Text(error!))),
+          const SizedBox(height: 8),
+          if (error == null) ...[
+            GridView.count(
+              crossAxisCount: MediaQuery.sizeOf(context).width > 700 ? 4 : 2,
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              childAspectRatio: 1.65,
+              children: [
+                _metric('Omzet hari ini', money(revenue), Icons.payments_outlined),
+                _metric('Transaksi hari ini', '${todayOrders.length}', Icons.receipt_long_outlined),
+                _metric('Selesai', '$completed', Icons.check_circle_outline),
+                _metric('Perlu diproses', '$pending', Icons.pending_actions),
+                _metric('Menu terdaftar', '${menu.length}', Icons.restaurant_menu),
+              ],
+            ),
+            const SizedBox(height: 16),
+            const Text('Pesanan terbaru', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+            const SizedBox(height: 8),
+            ...orders.reversed.take(20).map((o) => Card(
+              child: ListTile(
+                title: Text((o['ID_TRANSAKSI'] ?? '-').toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
+                subtitle: Text('${o['NAMA_PELANGGAN'] ?? 'Pelanggan'} · ${o['STATUS_PESANAN'] ?? '-'} · ${o['PLATFORM'] ?? '-'}'),
+                trailing: Text(money(o['TOTAL'])),
+              ),
+            )),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _metric(String label, String value, IconData icon) => Card(
+    child: Padding(
+      padding: const EdgeInsets.all(12),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+        Icon(icon, color: const Color(0xFFB4532A)),
+        Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
+        Text(label, style: const TextStyle(fontSize: 11, color: Colors.black54)),
+      ]),
+    ),
   );
 }
