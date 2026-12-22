@@ -18,6 +18,59 @@ class PosApi {
     await p.setString(_tokenKey, token.trim());
   }
 
+  Future<http.Response> _postFollowingGoogleRedirects(
+    Uri endpoint,
+    String body,
+  ) async {
+    final client = http.Client();
+    try {
+      var request = http.Request('POST', endpoint)
+        ..followRedirects = false
+        ..headers['Content-Type'] = 'application/json'
+        ..body = body;
+
+      for (var attempt = 0; attempt < 6; attempt++) {
+        final streamed = await client.send(request).timeout(
+          const Duration(seconds: 35),
+        );
+        final response = await http.Response.fromStream(streamed);
+
+        final isRedirect = response.statusCode == 301 ||
+            response.statusCode == 302 ||
+            response.statusCode == 303 ||
+            response.statusCode == 307 ||
+            response.statusCode == 308;
+        if (!isRedirect) return response;
+
+        final location = response.headers['location'];
+        if (location == null || location.isEmpty) {
+          throw Exception('Google Apps Script mengirim redirect tanpa alamat tujuan.');
+        }
+
+        final nextUri = endpoint.resolve(location);
+        if (attempt == 5) {
+          throw Exception('Terlalu banyak pengalihan dari Google Apps Script.');
+        }
+
+        // ContentService normally redirects a POST response (302) to a
+        // one-time googleusercontent.com URL. Fetch that response with GET.
+        if (response.statusCode == 301 ||
+            response.statusCode == 302 ||
+            response.statusCode == 303) {
+          request = http.Request('GET', nextUri)..followRedirects = false;
+        } else {
+          request = http.Request('POST', nextUri)
+            ..followRedirects = false
+            ..headers['Content-Type'] = 'application/json'
+            ..body = body;
+        }
+      }
+      throw Exception('Tidak dapat menyelesaikan pengalihan Google Apps Script.');
+    } finally {
+      client.close();
+    }
+  }
+
   Future<Map<String, dynamic>> call(
     String action, [
     Map<String, dynamic>? payload,
@@ -29,17 +82,14 @@ class PosApi {
     }
     if (secret.isEmpty) throw Exception('Token API Android belum diatur.');
 
-    final response = await http
-        .post(
-          Uri.parse(endpoint),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'token': secret,
-            'action': action,
-            'payload': payload ?? <String, dynamic>{},
-          }),
-        )
-        .timeout(const Duration(seconds: 35));
+    final response = await _postFollowingGoogleRedirects(
+      Uri.parse(endpoint),
+      jsonEncode({
+        'token': secret,
+        'action': action,
+        'payload': payload ?? <String, dynamic>{},
+      }),
+    ).timeout(const Duration(seconds: 45));
 
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw Exception('Server merespons HTTP ${response.statusCode}.');
