@@ -42,7 +42,7 @@ class PrinterService {
     final gap = columns - left.length - right.length;
     if (gap < 1) {
       final maxLeft = columns - right.length - 1;
-      return '${left.substring(0, left.length.clamp(0, maxLeft))} ${right}';
+      return '${left.substring(0, left.length.clamp(0, maxLeft).toInt())} ${right}';
     }
     return left + (' ' * gap) + right;
   }
