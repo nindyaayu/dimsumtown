@@ -97,13 +97,13 @@ class _PosHomeState extends State<PosHome> {
         return;
       }
       final now = DateTime.now();
+      final cfg = data['config'] is Map ? Map<String, dynamic>.from(data['config']) : <String, dynamic>{};
       final overdue = <String>[];
       for (final order in rows) {
         final id = (order['ID_TRANSAKSI'] ?? '').toString();
         final status = (order['STATUS_PESANAN'] ?? 'BARU').toString().toUpperCase();
         final stamp = DateTime.tryParse((status == 'BARU' ? order['WAKTU'] : status == 'DIPROSES' ? order['WAKTU_MULAI_PROSES'] : status == 'SIAP DIAMBIL' ? order['WAKTU_SIAP_DIAMBIL'] : '').toString());
-        final config = order['_ALARM_CONFIG'];
-        final limit = status == 'BARU' ? 10 : status == 'DIPROSES' ? 30 : status == 'SIAP DIAMBIL' ? 15 : 0;
+        final limit = status == 'BARU' ? (int.tryParse('${cfg['alertBaruMinutes'] ?? 10}') ?? 10) : status == 'DIPROSES' ? (int.tryParse('${cfg['alertProsesMinutes'] ?? 30}') ?? 30) : status == 'SIAP DIAMBIL' ? (int.tryParse('${cfg['alertSiapMinutes'] ?? 15}') ?? 15) : 0;
         if (id.isEmpty || stamp == null || limit == 0) continue;
         final elapsed = now.difference(stamp).inMinutes;
         final key = '$id|$status';
