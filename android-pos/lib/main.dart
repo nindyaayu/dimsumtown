@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'services/api_service.dart';
@@ -45,11 +46,64 @@ class _PosHomeState extends State<PosHome> {
   bool loading = false;
   String? error;
   int selectedTab = 0;
+  Timer? _orderAlarmTimer;
+  final Set<String> _knownNewOrderIds = {};
+  bool _firstAlarmSnapshot = true;
+  String? ownerToken;
+  bool get isOwner => ownerToken != null && ownerToken!.isNotEmpty;
 
   @override
   void initState() {
     super.initState();
     _loadLocal();
+    _startOrderAlarm();
+  }
+
+  @override
+  void dispose() {
+    _orderAlarmTimer?.cancel();
+    super.dispose();
+  }
+
+  void _startOrderAlarm() {
+    _orderAlarmTimer?.cancel();
+    _orderAlarmTimer = Timer.periodic(const Duration(seconds: 8), (_) => _checkNewOrders());
+  }
+
+  Future<void> _checkNewOrders() async {
+    try {
+      final data = await api.call('getCashierOrders');
+      final rows = (data['orders'] as List? ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      final fresh = rows.where((o) =>
+        (o['STATUS_PESANAN'] ?? 'BARU').toString().toUpperCase() == 'BARU' &&
+        (o['ID_TRANSAKSI'] ?? '').toString().isNotEmpty &&
+        !_knownNewOrderIds.contains(o['ID_TRANSAKSI'].toString())
+      ).toList();
+      for (final order in rows) {
+        if ((order['STATUS_PESANAN'] ?? '').toString().toUpperCase() == 'BARU') {
+          _knownNewOrderIds.add(order['ID_TRANSAKSI'].toString());
+        }
+      }
+      if (_firstAlarmSnapshot) {
+        _firstAlarmSnapshot = false;
+        return;
+      }
+      if (fresh.isNotEmpty && mounted) {
+        SystemSound.play(SystemSoundType.alert);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('${fresh.length} pesanan baru masuk!'),
+            action: SnackBarAction(label: 'Lihat', onPressed: () => setState(() => selectedTab = 1)),
+            duration: const Duration(seconds: 6),
+          ),
+        );
+      }
+    } catch (_) {
+      // Polling alarm is best-effort; it must not interrupt cashier work.
+    }
   }
 
   Future<void> _loadLocal() async {
