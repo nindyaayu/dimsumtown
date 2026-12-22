@@ -871,3 +871,26 @@ function completeSurprisePickupForOrder_(orderId,when) {
     if(pr){setCellByHeader_(sh,pr,"STATUS","SELESAI");setCellByHeader_(sh,pr,"WAKTU_SELESAI",when);setCellByHeader_(sh,pr,"WAKTU_DISERAHKAN",when);}
   });
 }
+
+// Android Owner: laporan berdasarkan rentang tanggal, membaca seluruh transaksi pada rentang.
+function getOwnerReport(ownerToken, startDate, endDate) {
+  assertOwnerSession_(ownerToken);
+  const start = String(startDate || "").trim();
+  const end = String(endDate || "").trim();
+  if (!/^\\d{4}-\\d{2}-\\d{2}$/.test(start) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(end) || start > end) {
+    throw new Error("Rentang tanggal laporan tidak valid.");
+  }
+  const sh = getDb_().getSheetByName("TRANSAKSI");
+  const rows = readObjects_(sh).filter(o => {
+    const d = String(o.WAKTU || "").slice(0, 10);
+    return d >= start && d <= end;
+  });
+  const paid = rows.filter(o => String(o.STATUS_BAYAR || "").toUpperCase() === "SUDAH DIBAYAR");
+  const revenue = paid.reduce((sum, o) => sum + (Number(o.TOTAL) || 0), 0);
+  const counts = {};
+  rows.forEach(o => {
+    const status = String(o.STATUS_PESANAN || "TIDAK DIKETAHUI").toUpperCase();
+    counts[status] = (counts[status] || 0) + 1;
+  });
+  return {start: start, end: end, transactionCount: rows.length, paidCount: paid.length, revenue: revenue, statusCounts: counts, orders: rows};
+}
