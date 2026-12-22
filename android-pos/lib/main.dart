@@ -497,8 +497,8 @@ class _OrdersPageState extends State<OrdersPage> {
     _load();
   }
 
-  Future<void> _load() async {
-    setState(() { loading = true; error = null; });
+  Future<void> _load({bool silent = false}) async {
+    if (!silent) setState(() { loading = true; error = null; });
     try {
       final data = await widget.api.call('getCashierOrders');
       final rows = (data['orders'] as List? ?? [])
@@ -512,7 +512,7 @@ class _OrdersPageState extends State<OrdersPage> {
     } catch (e) {
       if (mounted) setState(() => error = e.toString().replaceFirst('Exception: ', ''));
     } finally {
-      if (mounted) setState(() => loading = false);
+      if (mounted && !silent) setState(() => loading = false);
     }
   }
 
@@ -535,23 +535,38 @@ class _OrdersPageState extends State<OrdersPage> {
     }
   }
 
+  final Set<String> updatingIds = {};
+
   Future<void> _changeStatus(Map<String, dynamic> order, String status) async {
     final id = (order['ID_TRANSAKSI'] ?? '').toString();
-    if (id.isEmpty) return;
+    if (id.isEmpty || updatingIds.contains(id)) return;
+    final index = orders.indexWhere((o) => (o['ID_TRANSAKSI'] ?? '').toString() == id);
+    if (index < 0) return;
+    final oldStatus = (orders[index]['STATUS_PESANAN'] ?? 'BARU').toString();
+    // Optimistic UI: change the card immediately; server confirmation follows.
+    setState(() {
+      updatingIds.add(id);
+      orders[index]['STATUS_PESANAN'] = status;
+    });
     try {
       await widget.api.call('updateOrderStatus', {'id': id, 'status': status});
-      await _load();
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text('Status pesanan $id diubah menjadi $status.')),
-        );
-      }
+      if (!mounted) return;
+      setState(() => updatingIds.remove(id));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Status $id menjadi $status.')),
+      );
+      // Refresh in background; do not block the visible status change.
+      _load(silent: true);
     } catch (e) {
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
-        );
-      }
+      if (!mounted) return;
+      setState(() {
+        final i = orders.indexWhere((o) => (o['ID_TRANSAKSI'] ?? '').toString() == id);
+        if (i >= 0) orders[i]['STATUS_PESANAN'] = oldStatus;
+        updatingIds.remove(id);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Status gagal diubah: ${e.toString().replaceFirst('Exception: ', '')}')),
+      );
     }
   }
 
@@ -625,7 +640,7 @@ class _OrdersPageState extends State<OrdersPage> {
             children: statuses.map((s) => Padding(
               padding: const EdgeInsets.symmetric(horizontal: 4),
               child: ChoiceChip(
-                label: Text(s),
+                label: Text('$s (${s == 'Semua' ? orders.length : orders.where((o) => (o['STATUS_PESANAN'] ?? 'BARU').toString().toUpperCase() == s).length})'),
                 selected: filter == s,
                 onSelected: (_) => setState(() => filter = s),
               ),
@@ -690,11 +705,11 @@ class _OrdersPageState extends State<OrdersPage> {
                             label: const Text('Detail'),
                           ),
                           if (status == 'BARU')
-                            FilledButton.tonal(onPressed: () => _changeStatus(order, 'DIPROSES'), child: const Text('Proses')),
+                            FilledButton.tonal(onPressed: updatingIds.contains(id) ? null : () => _changeStatus(order, 'DIPROSES'), child: updatingIds.contains(id) ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Proses')),
                           if (status == 'DIPROSES')
-                            FilledButton.tonal(onPressed: () => _changeStatus(order, 'SIAP DIAMBIL'), child: const Text('Siap diambil')),
+                            FilledButton.tonal(onPressed: updatingIds.contains(id) ? null : () => _changeStatus(order, 'SIAP DIAMBIL'), child: updatingIds.contains(id) ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Siap diambil')),
                           if (status == 'SIAP DIAMBIL')
-                            FilledButton(onPressed: () => _changeStatus(order, 'SELESAI'), child: const Text('Selesaikan')),
+                            FilledButton(onPressed: updatingIds.contains(id) ? null : () => _changeStatus(order, 'SELESAI'), child: updatingIds.contains(id) ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Selesaikan')),
                           if (status == 'TERJADWAL')
                             FilledButton.tonal(onPressed: () => _changeStatus(order, 'BARU'), child: const Text('Masukkan antrean')),
                         ]),
