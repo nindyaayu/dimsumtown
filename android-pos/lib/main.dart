@@ -771,8 +771,12 @@ class _OrdersPageState extends State<OrdersPage> {
                         borderRadius: BorderRadius.circular(10),
                       ),
                       child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                        const Text('BUKTI DIGITAL PENGAMBILAN',
-                            style: TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF246B3B))),
+                        Text(
+                          (pickup['status'] ?? detailOrder['STATUS_PESANAN'] ?? '').toString().toUpperCase() == 'SELESAI'
+                              ? 'BUKTI DIGITAL PENGAMBILAN'
+                              : 'RINGKASAN JADWAL PENGAMBILAN',
+                          style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF246B3B)),
+                        ),
                         const SizedBox(height: 4),
                         Text('Status: ${pickup['status'] ?? detailOrder['STATUS_PESANAN'] ?? '-'}'),
                         Text('Jumlah diambil: ${pickup['qty'] ?? 0}'),
