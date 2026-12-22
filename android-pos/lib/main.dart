@@ -111,7 +111,8 @@ class _PosHomeState extends State<PosHome> {
       _message('Pilih nama petugas terlebih dahulu.');
       return;
     }
-    final customer = TextEditingController(text: 'Pelanggan');
+    final customer = TextEditingController();
+    final note = TextEditingController();
     final paid = TextEditingController(text: total.toStringAsFixed(0));
     String method = 'Tunai';
     final ok = await showDialog<bool>(
@@ -119,7 +120,9 @@ class _PosHomeState extends State<PosHome> {
       builder: (context) => StatefulBuilder(builder: (context, setDialog) => AlertDialog(
         title: const Text('Pembayaran'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: customer, decoration: const InputDecoration(labelText: 'Nama pelanggan')),
+          TextField(controller: customer, textCapitalization: TextCapitalization.words, decoration: const InputDecoration(labelText: 'Nama pelanggan (opsional)', hintText: 'Kosongkan jika tidak diperlukan', helperText: 'Boleh dikosongkan')), 
+          const SizedBox(height: 10),
+          TextField(controller: note, maxLines: 2, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(labelText: 'Catatan pesanan (opsional)', hintText: 'Contoh: tanpa saus, ambil jam 15.00', helperText: 'Catatan akan tersimpan bersama transaksi')),
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             value: method,
@@ -148,7 +151,8 @@ class _PosHomeState extends State<PosHome> {
     try {
       final savedCart = cart.map((e) => {...e}).toList();
       final result = await api.call('saveCashierOrder', {
-        'customer': customer.text.trim().isEmpty ? 'Pelanggan' : customer.text.trim(),
+        'customer': customer.text.trim(),
+        'note': note.text.trim(),
         'createdBy': selectedStaff,
         'method': method,
         'amountReceived': amount,
@@ -156,36 +160,167 @@ class _PosHomeState extends State<PosHome> {
       });
       final prefs = await SharedPreferences.getInstance();
       final auto = prefs.getBool('auto_print') ?? true;
-      if (auto) {
-        try {
-          await printer.printReceipt(
-            paperMm: prefs.getInt('paper_mm') ?? 58,
-            outlet: outlet,
-            transactionId: result['id']?.toString() ?? '-',
-            items: savedCart.map((e) => {
-              'name': e['NAMA'], 'qty': e['qty'], 'price': e['HARGA'],
-              'lineTotal': (num.parse(e['HARGA'].toString()) * (e['qty'] as int)),
-            }).toList(),
-            total: result['total'] ?? total,
-            paid: result['amountReceived'] ?? amount,
-            change: result['change'] ?? (amount - total),
-            paymentMethod: method,
-            staff: selectedStaff,
-          );
-        } catch (e) {
-          _message('Transaksi tersimpan, tetapi cetak gagal: $e');
-        }
-      }
+      final txId = result['id']?.toString() ?? '-';
+      final savedItems = (result['items'] as List? ?? savedCart.map((e) => {
+        'NAMA_PRODUK': e['NAMA'], 'QTY': e['qty'], 'HARGA': e['HARGA'],
+        'TOTAL_BARIS': (num.parse(e['HARGA'].toString()) * (e['qty'] as int)),
+      }).toList()).whereType<Map>().toList();
       if (!mounted) return;
       setState(() => cart.clear());
-      _message('Transaksi ${result['id'] ?? ''} berhasil disimpan.');
-      await _refresh();
+      _showReceiptPreview(
+        transactionId: txId,
+        customer: customer.text.trim().isEmpty ? 'Pelanggan umum' : customer.text.trim(),
+        note: note.text.trim(),
+        items: savedItems,
+        total: result['total'] ?? total,
+        paid: result['amountReceived'] ?? amount,
+        change: result['change'] ?? (amount - total),
+        method: method,
+        staffName: selectedStaff,
+      );
+      _message('Transaksi $txId berhasil disimpan.');
+      if (auto) {
+        _printSavedReceipt(
+          prefs: prefs,
+          transactionId: txId,
+          items: savedItems,
+          total: result['total'] ?? total,
+          paid: result['amountReceived'] ?? amount,
+          change: result['change'] ?? (amount - total),
+          method: method,
+          staffName: selectedStaff,
+          customerName: customer.text.trim().isEmpty ? 'Pelanggan umum' : customer.text.trim(),
+          noteText: note.text.trim(),
+        );
+      }
+      _refresh();
     } catch (e) {
       _message(e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => loading = false);
     }
   }
+
+  Future<void> _printSavedReceipt({
+    required SharedPreferences prefs,
+    required String transactionId,
+    required List<Map> items,
+    required num total,
+    required num paid,
+    required num change,
+    required String method,
+    required String staffName,
+    required String customerName,
+    required String noteText,
+  }) async {
+    try {
+      final connected = await printer.isConnected;
+      if (!connected) {
+        final mac = prefs.getString('printer_mac');
+        if (mac == null || mac.isEmpty) {
+          throw Exception('Printer belum dipilih. Hubungkan printer di Pengaturan POS.');
+        }
+        await printer.connect(mac);
+      }
+      await printer.printReceipt(
+        paperMm: prefs.getInt('paper_mm') ?? 58,
+        outlet: outlet,
+        transactionId: transactionId,
+        customer: customerName,
+        note: noteText,
+        items: items.map((e) => {
+          'name': e['NAMA_PRODUK'] ?? e['NAMA'] ?? 'Menu',
+          'qty': e['QTY'] ?? e['qty'] ?? 1,
+          'price': e['HARGA'] ?? 0,
+          'lineTotal': e['TOTAL_BARIS'] ?? 0,
+        }).toList(),
+        total: total,
+        paid: paid,
+        change: change,
+        paymentMethod: method,
+        staff: staffName,
+      );
+      if (mounted) _message('Struk $transactionId berhasil dicetak.');
+    } catch (e) {
+      if (mounted) _message('Transaksi tersimpan. Cetak struk gagal: ${e.toString().replaceFirst('Exception: ', '')}');
+    }
+  }
+
+  void _showReceiptPreview({
+    required String transactionId,
+    required String customer,
+    required String note,
+    required List<Map> items,
+    required num total,
+    required num paid,
+    required num change,
+    required String method,
+    required String staffName,
+  }) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Struk transaksi'),
+        content: SizedBox(
+          width: 380,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Center(child: Text(outlet, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18))),
+                const Center(child: Text('STRUK PEMBELIAN')),
+                const Divider(),
+                Text('No: $transactionId'),
+                Text('Pelanggan: $customer'),
+                Text('Kasir: $staffName'),
+                if (note.isNotEmpty) Text('Catatan: $note'),
+                const Divider(),
+                ...items.map((item) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(children: [
+                    Expanded(child: Text('${item['NAMA_PRODUK'] ?? item['NAMA'] ?? 'Menu'} x${item['QTY'] ?? item['qty'] ?? 1}')),
+                    Text('Rp ${(num.tryParse((item['TOTAL_BARIS'] ?? 0).toString()) ?? 0).toStringAsFixed(0)}'),
+                  ]),
+                )),
+                const Divider(),
+                _receiptLine('TOTAL', total),
+                _receiptLine('DIBAYAR', paid),
+                _receiptLine('KEMBALIAN', change),
+                Text('Metode: $method'),
+                const SizedBox(height: 8),
+                const Center(child: Text('Terima kasih')),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Tutup')),
+          FilledButton.icon(
+            onPressed: () async {
+              Navigator.pop(dialogContext);
+              final p = await SharedPreferences.getInstance();
+              await _printSavedReceipt(
+                prefs: p, transactionId: transactionId, items: items,
+                total: total, paid: paid, change: change, method: method,
+                staffName: staffName, customerName: customer, noteText: note,
+              );
+            },
+            icon: const Icon(Icons.print),
+            label: const Text('Cetak ulang'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _receiptLine(String label, num value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 2),
+    child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+      Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+      Text('Rp ${value.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+    ]),
+  );
 
   void _message(String text) {
     if (!mounted) return;
