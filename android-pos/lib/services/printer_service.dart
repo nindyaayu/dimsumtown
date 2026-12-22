@@ -73,6 +73,8 @@ class PrinterService {
     required int paperMm,
     required String outlet,
     required String transactionId,
+    String customer = 'Pelanggan umum',
+    String note = '',
     required List<Map<String, dynamic>> items,
     required num total,
     required num paid,
@@ -92,8 +94,14 @@ class PrinterService {
     out.addAll([10]);
     out.addAll(_text('No: $transactionId'));
     out.addAll([10]);
+    out.addAll(_text('Pelanggan: $customer'));
+    out.addAll([10]);
     out.addAll(_text('Kasir: $staff'));
     out.addAll([10]);
+    if (note.trim().isNotEmpty) {
+      out.addAll(_text('Catatan: ${note.trim()}'));
+      out.addAll([10]);
+    }
     out.addAll(_text(List.filled(cols, '-').join()));
     out.addAll([10]);
     for (final item in items) {
