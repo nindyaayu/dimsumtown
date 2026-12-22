@@ -21,6 +21,27 @@ function doPost(e) {
       case "getCashierMasterData":
         result = getCashierMasterData();
         break;
+      case "ownerLogin":
+        result = verifyOwnerPin(String(payload.pin || ""));
+        break;
+      case "getOwnerData":
+        result = getAppData(String(payload.ownerToken || ""));
+        break;
+      case "ownerSaveMenu":
+        result = saveMenuItem(payload, String(payload.ownerToken || ""));
+        break;
+      case "ownerSavePromo":
+        result = savePromo(payload, String(payload.ownerToken || ""));
+        break;
+      case "ownerGetPromoData":
+        result = getPromoManagementData(String(payload.ownerToken || ""));
+        break;
+      case "ownerSetPromoStatus":
+        result = setPromoStatus(String(payload.id || ""), String(payload.status || ""), String(payload.ownerToken || ""));
+        break;
+      case "ownerUpdateOrderStatus":
+        result = ownerUpdateOrderStatus(String(payload.ownerToken || ""), String(payload.id || ""), String(payload.status || ""));
+        break;
       case "getCashierOrders":
         result = getCashierOrders();
         break;
