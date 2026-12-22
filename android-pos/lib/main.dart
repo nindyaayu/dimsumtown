@@ -223,6 +223,7 @@ class _PosHomeState extends State<PosHome> {
         await printer.connect(mac);
       }
       await printer.printReceipt(
+        mac: prefs.getString('printer_mac'),
         paperMm: prefs.getInt('paper_mm') ?? 58,
         outlet: outlet,
         transactionId: transactionId,
@@ -801,7 +802,7 @@ class _SettingsPageState extends State<SettingsPage> {
       final p = await SharedPreferences.getInstance();
       await p.setString('printer_mac', address);
       await p.setString('printer_name', name);
-      status = 'Terhubung ke $name';
+      status = await widget.printer.isConnected ? 'Terhubung ke $name' : 'Perangkat tersimpan, koneksi belum aktif.';
     } catch (e) {
       status = e.toString().replaceFirst('Exception: ', '');
     } finally {
@@ -812,7 +813,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _test() async {
     setState(() => busy = true);
     try {
-      await widget.printer.testPrint(paperMm: paper, outlet: outlet.text);
+      await widget.printer.testPrint(paperMm: paper, outlet: outlet.text, mac: mac);
       status = 'Test print berhasil dikirim.';
     } catch (e) {
       status = e.toString().replaceFirst('Exception: ', '');
