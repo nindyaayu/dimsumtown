@@ -2,24 +2,36 @@ import 'dart:convert';
 import 'package:print_bluetooth_thermal/print_bluetooth_thermal.dart';
 
 class PrinterService {
-  static const widths = <int, int>{
-    58: 32,
-    78: 42,
-    80: 48,
-    88: 52,
-  };
+  static const widths = <int, int>{58: 32, 78: 42, 80: 48, 88: 52};
 
   Future<bool> get isConnected => PrintBluetoothThermal.connectionStatus;
 
   Future<List<BluetoothInfo>> pairedDevices() async {
-    final enabled = await PrintBluetoothThermal.bluetoothEnabled;
-    if (!enabled) throw Exception('Bluetooth perangkat sedang mati.');
+    if (!await PrintBluetoothThermal.bluetoothEnabled) {
+      throw Exception('Bluetooth perangkat sedang mati. Aktifkan Bluetooth tablet.');
+    }
     return PrintBluetoothThermal.pairedBluetooths;
   }
 
   Future<void> connect(String mac) async {
+    final connected = await PrintBluetoothThermal.connectionStatus;
+    if (connected) return;
     final ok = await PrintBluetoothThermal.connect(macPrinterAddress: mac);
-    if (!ok) throw Exception('Gagal menghubungkan printer. Pastikan printer sudah dipairing di pengaturan Bluetooth Android.');
+    if (!ok) {
+      throw Exception('Gagal membuka koneksi ke printer $mac. Pastikan printer tidak sedang dipakai aplikasi lain.');
+    }
+    await Future<void>.delayed(const Duration(milliseconds: 250));
+    if (!await PrintBluetoothThermal.connectionStatus) {
+      throw Exception('Printer belum melaporkan koneksi aktif.');
+    }
+  }
+
+  Future<void> ensureConnected({String? mac}) async {
+    if (await PrintBluetoothThermal.connectionStatus) return;
+    if (mac == null || mac.trim().isEmpty) {
+      throw Exception('Printer belum dipilih. Pilih printer di Pengaturan POS.');
+    }
+    await connect(mac.trim());
   }
 
   Future<void> disconnect() async {
@@ -27,7 +39,6 @@ class PrinterService {
   }
 
   List<int> _text(String value) {
-    // ESC/POS text is sent as a single-byte code page for broad printer compatibility.
     final safe = value
         .replaceAll('₩', 'Rp')
         .replaceAll('—', '-')
@@ -42,17 +53,13 @@ class PrinterService {
     final gap = columns - left.length - right.length;
     if (gap < 1) {
       final maxLeft = columns - right.length - 1;
-      return '${left.substring(0, left.length.clamp(0, maxLeft).toInt())} ${right}';
+      return '${left.substring(0, left.length.clamp(0, maxLeft).toInt())} $right';
     }
     return left + List.filled(gap, ' ').join() + right;
   }
 
-  Future<void> testPrint({
-    required int paperMm,
-    required String outlet,
-  }) async {
-    final connected = await PrintBluetoothThermal.connectionStatus;
-    if (!connected) throw Exception('Printer belum terhubung.');
+  Future<void> testPrint({required int paperMm, required String outlet, String? mac}) async {
+    await ensureConnected(mac: mac);
     final cols = widths[paperMm] ?? 32;
     final out = <int>[0x1B, 0x40, 0x1B, 0x61, 0x01];
     out.addAll(_text(outlet.toUpperCase()));
@@ -66,7 +73,7 @@ class PrinterService {
     out.addAll(_text('Printer siap digunakan.'));
     out.addAll([10, 10, 10, 10]);
     final ok = await PrintBluetoothThermal.writeBytes(out);
-    if (!ok) throw Exception('Printer menolak data cetak.');
+    if (!ok) throw Exception('Printer menolak data test print.');
   }
 
   Future<void> printReceipt({
@@ -81,9 +88,9 @@ class PrinterService {
     required num change,
     required String paymentMethod,
     required String staff,
+    String? mac,
   }) async {
-    final connected = await PrintBluetoothThermal.connectionStatus;
-    if (!connected) throw Exception('Printer belum terhubung.');
+    await ensureConnected(mac: mac);
     final cols = widths[paperMm] ?? 32;
     final out = <int>[0x1B, 0x40, 0x1B, 0x61, 0x01];
     out.addAll(_text(outlet.toUpperCase()));
@@ -111,7 +118,7 @@ class PrinterService {
       final rowTotal = num.tryParse((item['lineTotal'] ?? item['TOTAL_BARIS'] ?? qty * price).toString()) ?? qty * price;
       out.addAll(_text(name.length > cols ? name.substring(0, cols) : name));
       out.addAll([10]);
-      out.addAll(_text(_line('${qty.toString()} x ${_rupiah(price)}', _rupiah(rowTotal), cols)));
+      out.addAll(_text(_line('$qty x ${_rupiah(price)}', _rupiah(rowTotal), cols)));
       out.addAll([10]);
     }
     out.addAll(_text(List.filled(cols, '-').join()));
