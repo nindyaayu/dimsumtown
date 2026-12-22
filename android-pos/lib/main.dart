@@ -953,3 +953,183 @@ class _SettingsPageState extends State<SettingsPage> {
     ]),
   );
 }
+
+
+class SurprisePickupPage extends StatefulWidget {
+  final PosApi api;
+  final String staff;
+  const SurprisePickupPage({super.key, required this.api, required this.staff});
+
+  @override
+  State<SurprisePickupPage> createState() => _SurprisePickupPageState();
+}
+
+class _SurprisePickupPageState extends State<SurprisePickupPage> {
+  final phone = TextEditingController();
+  List<Map<String, dynamic>> rights = [];
+  bool loading = false;
+  String? error;
+
+  @override
+  void dispose() {
+    phone.dispose();
+    super.dispose();
+  }
+
+  Future<void> _search() async {
+    final value = phone.text.replaceAll(RegExp(r'\\D'), '');
+    if (value.length < 8) {
+      setState(() => error = 'Masukkan nomor WhatsApp minimal 8 angka.');
+      return;
+    }
+    setState(() { loading = true; error = null; rights = []; });
+    try {
+      final data = await widget.api.call('findSurpriseRights', {'phone': value});
+      final rows = (data['rights'] ?? data['data'] ?? data['items'] ?? data['result'] ?? data)
+          as List? ?? [];
+      if (!mounted) return;
+      setState(() => rights = rows.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList());
+      if (rights.isEmpty) setState(() => error = 'Tidak ada hak Paket Surprise aktif untuk nomor tersebut.');
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> _schedule(Map<String, dynamic> right) async {
+    final qty = TextEditingController(text: '1');
+    DateTime date = DateTime.now().add(const Duration(days: 1));
+    String time = '11:00';
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setDialog) => AlertDialog(
+        title: const Text('Jadwalkan pengambilan'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(right['namaMenu']?.toString() ?? 'Menu Surprise'),
+          Text('Sisa hak: ${right['sisa'] ?? 0}'),
+          const SizedBox(height: 12),
+          TextField(controller: qty, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Jumlah yang diambil')),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: () async {
+              final picked = await showDatePicker(
+                context: ctx,
+                initialDate: date,
+                firstDate: DateTime.now().add(const Duration(days: 1)),
+                lastDate: DateTime.now().add(const Duration(days: 365)),
+              );
+              if (picked != null) setDialog(() => date = picked);
+            },
+            icon: const Icon(Icons.calendar_month),
+            label: Text('${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}'),
+          ),
+          DropdownButtonFormField<String>(
+            value: time,
+            decoration: const InputDecoration(labelText: 'Jam pengambilan'),
+            items: List.generate(22, (i) {
+              final minutes = 11 * 60 + i * 30;
+              final label = '${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}';
+              return DropdownMenuItem(value: label, child: Text(label));
+            }),
+            onChanged: (v) => setDialog(() => time = v ?? time),
+          ),
+          const SizedBox(height: 8),
+          const Text('Pemesanan wajib dilakukan minimal H-1.', style: TextStyle(fontSize: 12, color: Colors.black54)),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, {
+            'qty': int.tryParse(qty.text) ?? 0,
+            'date': '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
+            'time': time,
+          }), child: const Text('Simpan jadwal')),
+        ],
+      )),
+    );
+    qty.dispose();
+    if (result == null) return;
+    setState(() => loading = true);
+    try {
+      final response = await widget.api.call('scheduleSurprisePickup', {
+        'idHak': right['idHak'],
+        'qty': result['qty'],
+        'date': result['date'],
+        'time': result['time'],
+        'staff': widget.staff,
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(response['message']?.toString() ?? 'Pengambilan berhasil dijadwalkan.')),
+      );
+      await _search();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      );
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(16),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Pengambilan Paket Surprise', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 6),
+      const Text('Cari hak pelanggan menggunakan nomor WhatsApp. Jadwal pengambilan dibuat minimal H-1.'),
+      const SizedBox(height: 16),
+      Row(children: [
+        Expanded(child: TextField(
+          controller: phone,
+          keyboardType: TextInputType.phone,
+          decoration: const InputDecoration(
+            labelText: 'Nomor WhatsApp pelanggan',
+            hintText: 'Contoh: 081234567890',
+            border: OutlineInputBorder(),
+            prefixIcon: Icon(Icons.phone),
+          ),
+          onSubmitted: (_) => _search(),
+        )),
+        const SizedBox(width: 8),
+        FilledButton(onPressed: loading ? null : _search, child: const Text('Cari')),
+      ]),
+      const SizedBox(height: 12),
+      if (loading) const LinearProgressIndicator(),
+      if (error != null) Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Text(error!, style: const TextStyle(color: Colors.deepOrange)),
+      ),
+      Expanded(
+        child: rights.isEmpty
+          ? const Center(child: Text('Hak Surprise pelanggan akan tampil di sini.', textAlign: TextAlign.center))
+          : ListView.separated(
+              itemCount: rights.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              itemBuilder: (context, i) {
+                final r = rights[i];
+                return Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(r['namaPromo']?.toString() ?? 'Paket Surprise', style: const TextStyle(fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      Text(r['namaMenu']?.toString() ?? 'Menu'),
+                      Text('Pelanggan: ${r['nama'] ?? '-'}'),
+                      Text('Sisa hak: ${r['sisa'] ?? 0}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFB4532A))),
+                      const SizedBox(height: 10),
+                      SizedBox(width: double.infinity, child: FilledButton.icon(
+                        onPressed: loading ? null : () => _schedule(r),
+                        icon: const Icon(Icons.calendar_month),
+                        label: const Text('Jadwalkan pengambilan'),
+                      )),
+                    ]),
+                  ),
+                );
+              },
+            ),
+      ),
+    ]),
+  );
+}
