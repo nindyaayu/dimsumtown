@@ -44,7 +44,7 @@ class PrinterService {
       final maxLeft = columns - right.length - 1;
       return '${left.substring(0, left.length.clamp(0, maxLeft).toInt())} ${right}';
     }
-    return left + (' ' * gap) + right;
+    return left + List.filled(gap, ' ').join() + right;
   }
 
   Future<void> testPrint({
@@ -61,7 +61,7 @@ class PrinterService {
     out.addAll([10, 10, 0x1B, 0x61, 0x00]);
     out.addAll(_text('Kertas: $paperMm mm'));
     out.addAll([10]);
-    out.addAll(_text('-' * cols));
+    out.addAll(_text(List.filled(cols, '-').join()));
     out.addAll([10]);
     out.addAll(_text('Printer siap digunakan.'));
     out.addAll([10, 10, 10, 10]);
@@ -88,13 +88,13 @@ class PrinterService {
     out.addAll([10]);
     out.addAll(_text('STRUK PEMBELIAN'));
     out.addAll([10, 0x1B, 0x61, 0x00]);
-    out.addAll(_text('-' * cols));
+    out.addAll(_text(List.filled(cols, '-').join()));
     out.addAll([10]);
     out.addAll(_text('No: $transactionId'));
     out.addAll([10]);
     out.addAll(_text('Kasir: $staff'));
     out.addAll([10]);
-    out.addAll(_text('-' * cols));
+    out.addAll(_text(List.filled(cols, '-').join()));
     out.addAll([10]);
     for (final item in items) {
       final name = (item['name'] ?? item['NAMA_PRODUK'] ?? item['NAMA'] ?? 'Produk').toString();
@@ -106,7 +106,7 @@ class PrinterService {
       out.addAll(_text(_line('${qty.toString()} x ${_rupiah(price)}', _rupiah(rowTotal), cols)));
       out.addAll([10]);
     }
-    out.addAll(_text('-' * cols));
+    out.addAll(_text(List.filled(cols, '-').join()));
     out.addAll([10]);
     out.addAll(_text(_line('TOTAL', _rupiah(total), cols)));
     out.addAll([10]);
