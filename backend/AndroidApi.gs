@@ -42,6 +42,12 @@ function doPost(e) {
       case "ownerUpdateOrderStatus":
         result = ownerUpdateOrderStatus(String(payload.ownerToken || ""), String(payload.id || ""), String(payload.status || ""));
         break;
+      case "ownerGetReport":
+        result = getOwnerReport(String(payload.ownerToken || ""), String(payload.start || ""), String(payload.end || ""));
+        break;
+      case "ownerSaveSettings":
+        result = saveOwnerSettings(payload, String(payload.ownerToken || ""));
+        break;
       case "getCashierOrders":
         result = getCashierOrders();
         break;
