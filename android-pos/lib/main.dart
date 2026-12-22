@@ -496,6 +496,15 @@ class _OrdersPageState extends State<OrdersPage> {
   void initState() {
     super.initState();
     _load();
+    _pollOrders();
+  }
+
+  Future<void> _pollOrders() async {
+    while (mounted) {
+      await Future<void>.delayed(const Duration(seconds: 8));
+      if (!mounted) break;
+      await _load(silent: true);
+    }
   }
 
   Future<void> _load({bool silent = false}) async {
