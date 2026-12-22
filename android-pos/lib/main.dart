@@ -637,6 +637,7 @@ class OrdersPage extends StatefulWidget {
 }
 
 class _OrdersPageState extends State<OrdersPage> {
+  final PrinterService printer = PrinterService();
   List<Map<String, dynamic>> orders = [];
   bool loading = false;
   String filter = 'Semua';
@@ -735,6 +736,12 @@ class _OrdersPageState extends State<OrdersPage> {
     try {
       final data = await widget.api.call('getOrderDetails', {'id': id});
       final items = (data['items'] as List? ?? []).whereType<Map>().toList();
+      final detailOrder = data['order'] is Map
+          ? Map<String, dynamic>.from(data['order'] as Map)
+          : Map<String, dynamic>.from(order);
+      final pickup = data['surprisePickup'] is Map
+          ? Map<String, dynamic>.from(data['surprisePickup'] as Map)
+          : null;
       if (!mounted) return;
       showDialog<void>(
         context: context,
@@ -747,7 +754,32 @@ class _OrdersPageState extends State<OrdersPage> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text((data['order'] is Map ? data['order']['NAMA_PELANGGAN'] : order['NAMA_PELANGGAN'] ?? 'Pelanggan').toString()),
+                  Text((detailOrder['NAMA_PELANGGAN'] ?? 'Pelanggan').toString(),
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                  if ((detailOrder['NO_TELEPON'] ?? '').toString().isNotEmpty)
+                    Text('WhatsApp: ${detailOrder['NO_TELEPON']}'),
+                  if ((detailOrder['TANGGAL_AMBIL'] ?? '').toString().isNotEmpty ||
+                      (detailOrder['WAKTU_AMBIL'] ?? '').toString().isNotEmpty)
+                    Text('Jadwal pengambilan: ${detailOrder['TANGGAL_AMBIL'] ?? '-'} ${detailOrder['WAKTU_AMBIL'] ?? ''}'),
+                  if (pickup != null) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEAF7EE),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        const Text('BUKTI DIGITAL PENGAMBILAN',
+                            style: TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF246B3B))),
+                        const SizedBox(height: 4),
+                        Text('Status: ${pickup['status'] ?? detailOrder['STATUS_PESANAN'] ?? '-'}'),
+                        Text('Jumlah diambil: ${pickup['qty'] ?? 0}'),
+                        Text('Hak awal: ${pickup['awal'] ?? 0} · Terpakai: ${pickup['terpakai'] ?? 0} · Sisa: ${pickup['sisa'] ?? 0}'),
+                      ]),
+                    ),
+                  ],
                   const Divider(),
                   ...items.map((item) => Padding(
                     padding: const EdgeInsets.symmetric(vertical: 5),
@@ -767,13 +799,66 @@ class _OrdersPageState extends State<OrdersPage> {
               ),
             ),
           ),
-          actions: [TextButton(onPressed: () => Navigator.pop(context), child: const Text('Tutup'))],
+          actions: [
+            if (pickup != null &&
+                (pickup['status'] ?? detailOrder['STATUS_PESANAN'] ?? '').toString().toUpperCase() == 'SELESAI')
+              OutlinedButton.icon(
+                onPressed: () => _printPickupReceipt(detailOrder, items),
+                icon: const Icon(Icons.print_outlined),
+                label: const Text('Cetak bukti'),
+              ),
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Tutup')),
+          ],
         ),
       );
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+        );
+      }
+    }
+  }
+
+  Future<void> _printPickupReceipt(
+    Map<String, dynamic> order,
+    List<Map> items,
+  ) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final id = (order['ID_TRANSAKSI'] ?? '').toString();
+      final connected = await printer.isConnected;
+      final mac = prefs.getString('printer_mac');
+      if (!connected) {
+        if (mac == null || mac.isEmpty) {
+          throw Exception('Printer belum dipilih. Hubungkan printer di Pengaturan POS.');
+        }
+        await printer.connect(mac);
+      }
+      await printer.printPickupReceipt(
+        mac: mac,
+        paperMm: prefs.getInt('paper_mm') ?? 58,
+        outlet: prefs.getString('outlet_name') ?? 'DIMSUMTOWN',
+        transactionId: id,
+        customer: (order['NAMA_PELANGGAN'] ?? 'Pelanggan').toString(),
+        phone: (order['NO_TELEPON'] ?? '-').toString(),
+        items: items.map((e) => {
+          'name': e['NAMA_PRODUK'] ?? e['SKU'] ?? 'Menu Surprise',
+          'qty': e['QTY'] ?? 1,
+        }).toList(),
+        pickupDate: (order['TANGGAL_AMBIL'] ?? '-').toString(),
+        pickupTime: (order['WAKTU_AMBIL'] ?? '-').toString(),
+        staff: (order['DIBUAT_OLEH'] ?? 'Kasir').toString(),
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Bukti pengambilan berhasil dicetak.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Cetak bukti gagal: ${e.toString().replaceFirst('Exception: ', '')}')),
         );
       }
     }
