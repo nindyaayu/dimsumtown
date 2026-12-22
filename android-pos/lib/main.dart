@@ -34,7 +34,6 @@ class PosHome extends StatefulWidget {
 class _PosHomeState extends State<PosHome> {
   final api = PosApi();
   final printer = PrinterService();
-  Map<String, dynamic> master = {};
   List<Map<String, dynamic>> products = [];
   List<Map<String, dynamic>> cart = [];
   List<String> staff = [];
@@ -43,7 +42,6 @@ class _PosHomeState extends State<PosHome> {
   String outlet = 'DIMSUMTOWN';
   bool loading = false;
   String? error;
-  int tab = 0;
 
   @override
   void initState() {
@@ -57,7 +55,7 @@ class _PosHomeState extends State<PosHome> {
     setState(() {
       outlet = p.getString('outlet_name') ?? 'DIMSUMTOWN';
     });
-    if ((await api.url).isNotEmpty) _refresh();
+    if ((await api.url).isNotEmpty) await _refresh();
   }
 
   Future<void> _refresh() async {
@@ -68,7 +66,6 @@ class _PosHomeState extends State<PosHome> {
       final names = (data['staff'] as List? ?? []).map((e) => e.toString()).toList();
       if (!mounted) return;
       setState(() {
-        master = data;
         products = menu;
         staff = names;
         if (selectedStaff.isEmpty && names.isNotEmpty) selectedStaff = names.first;
