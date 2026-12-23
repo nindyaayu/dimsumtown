@@ -10,6 +10,13 @@ import 'services/printer_service.dart';
 
 void main() => runApp(const DimsumtownApp());
 
+String formatRupiah(dynamic value) {
+  final n = (num.tryParse(value?.toString() ?? '') ?? 0).round();
+  final digits = n.abs().toString();
+  final formatted = digits.replaceAllMapped(RegExp(r'\\B(?=(\\d{3})+(?!\\d))'), (_) => '.');
+  return 'Rp ${n < 0 ? '-' : ''}$formatted';
+}
+
 class DimsumtownApp extends StatelessWidget {
   const DimsumtownApp({super.key});
   @override
@@ -305,7 +312,7 @@ class _PosHomeState extends State<PosHome> {
           const SizedBox(height: 12),
           if (method == 'Tunai') TextField(controller: paid, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Uang diterima', hintText: 'Isi nominal uang dari pelanggan')),
           const SizedBox(height: 8),
-          Align(alignment: Alignment.centerLeft, child: Text('Total: Rp ${total.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.bold))),
+          Align(alignment: Alignment.centerLeft, child: Text('Total: ${formatRupiah(total)}', style: const TextStyle(fontWeight: FontWeight.bold))),
           if (selectedPromo != null) Align(alignment: Alignment.centerLeft, child: Text('Promo: ${selectedPromo!['NAMA_PROMO']}', style: const TextStyle(color: Color(0xFFB4532A)))),
         ]),
         actions: [
@@ -465,7 +472,7 @@ class _PosHomeState extends State<PosHome> {
                   padding: const EdgeInsets.symmetric(vertical: 4),
                   child: Row(children: [
                     Expanded(child: Text('${item['NAMA_PRODUK'] ?? item['NAMA'] ?? 'Menu'} x${item['QTY'] ?? item['qty'] ?? 1}')),
-                    Text('Rp ${(num.tryParse((item['TOTAL_BARIS'] ?? 0).toString()) ?? 0).toStringAsFixed(0)}'),
+                    Text(formatRupiah(item['TOTAL_BARIS'])),
                   ]),
                 )),
                 const Divider(),
@@ -525,7 +532,7 @@ class _PosHomeState extends State<PosHome> {
     padding: const EdgeInsets.symmetric(vertical: 2),
     child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
       Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
-      Text('Rp ${value.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+      Text(formatRupiah(value), style: const TextStyle(fontWeight: FontWeight.w700)),
     ]),
   );
 
@@ -676,7 +683,7 @@ class _PosHomeState extends State<PosHome> {
             Container(width: 38, height: 38, decoration: BoxDecoration(color: const Color(0xFFFFE8D9), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.rice_bowl, color: Color(0xFFB4532A))),
             Text((p['NAMA'] ?? 'Menu').toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
             Row(children: [
-              Expanded(child: Text('Rp ${p['HARGA'] ?? 0}', style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFFB4532A)))),
+              Expanded(child: Text(formatRupiah(p['HARGA']), style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFFB4532A)))),
               const Icon(Icons.add_circle, color: Color(0xFFB4532A)),
             ]),
           ]))),
@@ -733,13 +740,13 @@ class _PosHomeState extends State<PosHome> {
       Padding(padding: const EdgeInsets.fromLTRB(16, 10, 16, 16), child: Column(children: [
         Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
           const Text('Total pembayaran', style: TextStyle(color: Colors.black54)),
-          Text('Rp ${total.toStringAsFixed(0)}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+          Text(formatRupiah(total), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
         ]),
         const SizedBox(height: 12),
         SizedBox(width: double.infinity, height: 50, child: FilledButton.icon(
           onPressed: (cart.isEmpty && selectedPromo == null) || loading ? null : _checkout,
           icon: const Icon(Icons.point_of_sale),
-          label: Text(loading ? 'Memproses...' : 'Bayar · Rp ${total.toStringAsFixed(0)}'),
+          label: Text(loading ? 'Memproses...' : 'Bayar · ${formatRupiah(total)}'),
         )),
 
       ])),
@@ -775,10 +782,10 @@ class _PosHomeState extends State<PosHome> {
             child: Row(children: [
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(item['NAMA_MENU']?.toString() ?? 'Menu', style: const TextStyle(fontWeight: FontWeight.w700)),
-                Text(bonus ? 'BONUS PROMO' : 'Qty $qty · Rp ${price.toStringAsFixed(0)}',
+                Text(bonus ? 'BONUS PROMO' : 'Qty $qty · ${formatRupiah(price)}',
                     style: const TextStyle(color: Colors.black54, fontSize: 12)),
               ])),
-              Text(bonus || isSurprisePromo ? 'GRATIS' : 'Rp ${(price * qty).toStringAsFixed(0)}',
+              Text(bonus || isSurprisePromo ? 'GRATIS' : formatRupiah(price * qty),
                   style: const TextStyle(fontWeight: FontWeight.w700)),
             ]),
           );
@@ -797,7 +804,7 @@ class _PosHomeState extends State<PosHome> {
             child: Row(children: [
               Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
                 Text(item['NAMA'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
-                Text('Rp ${price.toStringAsFixed(0)}', style: const TextStyle(color: Colors.black54, fontSize: 12)),
+                Text(formatRupiah(price), style: const TextStyle(color: Colors.black54, fontSize: 12)),
               ])),
               IconButton(onPressed: () => _qty(i, -1), icon: const Icon(Icons.remove_circle_outline)),
               Text(item['qty'].toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
@@ -866,7 +873,7 @@ class _OrdersPageState extends State<OrdersPage> {
   }).toList();
 
   String _money(dynamic value) =>
-      'Rp ${(num.tryParse(value?.toString() ?? '') ?? 0).toStringAsFixed(0)}';
+      formatRupiah(value);
 
   Color _statusColor(String status) {
     switch (status) {
@@ -1600,7 +1607,7 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
   DateTime from=DateTime.now(), to=DateTime.now();
   @override void initState(){super.initState();load();}
   String key(DateTime d)=>d.year.toString().padLeft(4,'0')+'-'+d.month.toString().padLeft(2,'0')+'-'+d.day.toString().padLeft(2,'0');
-  String money(dynamic v)=>'Rp '+(num.tryParse(v?.toString()??'')??0).toStringAsFixed(0);
+  String money(dynamic v)=>formatRupiah(v);
   List<Map> get menus=>(data['menuAll'] as List? ?? []).whereType<Map>().toList();
   List<Map> get promosList=>(data['promos'] as List? ?? []).whereType<Map>().toList();
   Future<void> load()async{setState(()=>loading=true);try{final r=await widget.api.call('getOwnerData',{'ownerToken':widget.ownerToken});if(mounted)setState(()=>data=r);}catch(e){if(mounted)setState(()=>error=e.toString());}finally{if(mounted)setState(()=>loading=false);}}
@@ -1806,7 +1813,7 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
       TextField(controller:name,decoration:const InputDecoration(labelText:'Nama pelanggan *')),
       TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'Nomor telepon / WhatsApp *')),
       DropdownButtonFormField<String>(value:method,decoration:const InputDecoration(labelText:'Metode pembayaran'),items:const ['Tunai','QRIS','Transfer'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>refresh(()=>method=v??'Tunai')),
-      TextField(controller:paid,keyboardType:TextInputType.number,decoration:InputDecoration(labelText:'Uang diterima · total Rp '+totalFor(promoId).toStringAsFixed(0))),
+      TextField(controller:paid,keyboardType:TextInputType.number,decoration:InputDecoration(labelText:'Uang diterima · total '+formatRupiah(totalFor(promoId)))),
       const Text('Hak promo disimpan dan belum masuk antrean. Pelanggan mengambilnya nanti melalui Kasir > Cari Hak.',style:TextStyle(fontSize:12)),
     ]))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Simpan KEEP'))])));
     if(ok!=true)return;
