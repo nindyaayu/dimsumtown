@@ -126,6 +126,15 @@ function setupDatabase() {
   [["KAPASITAS_SLOT","5"],["DURASI_SLOT_MENIT","30"],["NAMA_OUTLET","DIMSUMTOWN"],["MATA_UANG","IDR"],["ALARM_BARU_MENIT","10"],["ALARM_DIPROSES_MENIT","30"],["ALARM_SIAP_DIAMBIL_MENIT","15"],["DAFTAR_PETUGAS","Owner"]].forEach(row => {
     if (existingKeys.indexOf(row[0]) === -1) settings.appendRow(row);
   });
+  // Set phone columns to plain text before future writes, preserving leading zeroes.
+  ["TRANSAKSI","HAK_SURPRISE","HAK_PROMO","RIWAYAT_PENGAMBILAN"].forEach(name => {
+    const sh=ss.getSheetByName(name);
+    if(sh){
+      const headers=sh.getRange(1,1,1,sh.getLastColumn()).getValues()[0].map(String);
+      const col=headers.indexOf("NO_TELEPON")+1;
+      if(col) sh.getRange(1,col,sh.getMaxRows(),1).setNumberFormat("@");
+    }
+  });
   installRegularMenuDIMSUMTOWN_();
   clearCashierMasterCache_();
   return "Database siap. Header lama dipertahankan dan kolom yang kurang ditambahkan.";
@@ -831,7 +840,9 @@ function appendObjectsBatch_(sheetName, objects) {
 function appendObject_(sheetName,obj) {
   const sh=getDb_().getSheetByName(sheetName);
   const headers=sh.getRange(1,1,1,sh.getLastColumn()).getValues()[0].map(String);
-  sh.appendRow(headers.map(h=>obj[h]!==undefined?obj[h]:""));
+  const phoneCol=headers.indexOf("NO_TELEPON")+1;
+  if(phoneCol)sh.getRange(1,phoneCol,sh.getMaxRows(),1).setNumberFormat("@");
+  sh.appendRow(headers.map(h=>obj[h]!==undefined?(h==="NO_TELEPON"?String(obj[h]):obj[h]):""));
 }
 
 function findRow_(sh,header,value) {
