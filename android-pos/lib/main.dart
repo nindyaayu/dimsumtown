@@ -1324,8 +1324,8 @@ class _PromoRightsPageState extends State<PromoRightsPage> {
   @override void dispose(){phone.dispose();super.dispose();}
   Future<void> search() async {
     if(phone.text.replaceAll(RegExp(r'\\D'),'').length<8){setState(()=>error='Masukkan nomor minimal 8 angka.');return;}
-    setState(()=>{loading=true,error=null,rights=[]});
-    try{final r=await widget.api.call('findPromoRights',{'phone':phone.text.trim()});final list=(r['value'] as List? ?? []);if(!mounted)return;setState(()=>rights=list.whereType<Map>().map((x)=>Map<String,dynamic>.from(x)).toList());if(rights.isEmpty)setState(()=>error='Tidak ada hak promo aktif untuk nomor ini.');}
+    setState(() { loading=true; error=null; rights=[]; });
+    try{final r=await widget.api.call('findPromoRights',{'phone':phone.text.trim()});final list=(r['rights'] as List? ?? []);if(!mounted)return;setState(()=>rights=list.whereType<Map>().map((x)=>Map<String,dynamic>.from(x)).toList());if(rights.isEmpty)setState(()=>error='Tidak ada hak promo aktif untuk nomor ini.');}
     catch(e){if(mounted)setState(()=>error=e.toString().replaceFirst('Exception: ',''));}finally{if(mounted)setState(()=>loading=false);}
   }
   Future<void> claim(Map<String,dynamic> g) async {
