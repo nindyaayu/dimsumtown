@@ -49,7 +49,7 @@ function doPost(e) {
         result = ownerKeepPromo(String(payload.ownerToken || ""), payload);
         break;
       case "findPromoRights":
-        result = findPromoRights(String(payload.phone || ""));
+        result = {rights: findPromoRights(String(payload.phone || ""))};
         break;
       case "claimPromoRights":
         result = claimPromoRights(payload);
