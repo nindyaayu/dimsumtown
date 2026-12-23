@@ -39,6 +39,7 @@ jobs:
           test -n "$SCRIPT_ID" || (echo "Missing GAS_SCRIPT_ID secret" && exit 1)
           mkdir -p dist
           cp backend/Code.gs dist/Code.gs
+          cp backend/AndroidApi.gs dist/AndroidApi.gs
           cp frontend/Index.html dist/Index.html
           cp frontend/Kasir.html dist/Kasir.html
           cp frontend/Owner.html dist/Owner.html

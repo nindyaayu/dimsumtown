@@ -1,0 +1,92 @@
+name: Build DIMSUMTOWN Android APK
+
+on:
+  push:
+    branches:
+      - android-pos
+    paths:
+      - "android-pos/**"
+      - ".github/workflows/android-apk.yml"
+  pull_request:
+    branches:
+      - android-pos
+    paths:
+      - "android-pos/**"
+      - ".github/workflows/android-apk.yml"
+      - "backend/**"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android platform files
+        working-directory: android-pos
+        run: flutter create --platforms=android --org id.dimsumtown .
+
+      - name: Configure Android Bluetooth permissions
+        working-directory: android-pos
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          block = """
+              <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
+              <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+              <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+              <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+              <uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+          """
+          marker = '<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
+          s = s.replace(marker, marker + block)
+          p.write_text(s)
+          PY
+
+      - name: Add Bluetooth permissions
+        working-directory: android-pos
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          p = Path("android/app/src/main/AndroidManifest.xml")
+          s = p.read_text()
+          marker = '<manifest xmlns:android="http://schemas.android.com/apk/res/android">'
+          permissions = '''<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+              <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+              <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+              '''
+          if "android.permission.BLUETOOTH_CONNECT" not in s:
+              s = s.replace(marker, marker + "\n    " + permissions)
+          p.write_text(s)
+          PY
+
+      - name: Install dependencies
+        working-directory: android-pos
+        run: flutter pub get
+
+      - name: Analyze Dart code
+        working-directory: android-pos
+        run: flutter analyze --no-fatal-infos
+
+      - name: Build release APK
+        working-directory: android-pos
+        run: flutter build apk --release
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: dimsumtown-pos-android
+          path: android-pos/build/app/outputs/flutter-apk/app-release.apk
+          if-no-files-found: error

@@ -1,0 +1,1514 @@
+import 'dart:async';
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:share_plus/share_plus.dart';
+import 'services/api_service.dart';
+import 'services/printer_service.dart';
+
+void main() => runApp(const DimsumtownApp());
+
+class DimsumtownApp extends StatelessWidget {
+  const DimsumtownApp({super.key});
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+        title: 'DIMSUMTOWN POS',
+        debugShowCheckedModeBanner: false,
+        theme: ThemeData(
+          useMaterial3: true,
+          colorScheme: ColorScheme.fromSeed(seedColor: const Color(0xFFB4532A)),
+          scaffoldBackgroundColor: const Color(0xFFF7F5F2),
+          cardTheme: const CardThemeData(
+            elevation: 0,
+            color: Colors.white,
+            margin: EdgeInsets.zero,
+          ),
+        ),
+        home: const PosHome(),
+      );
+}
+
+class PosHome extends StatefulWidget {
+  const PosHome({super.key});
+  @override
+  State<PosHome> createState() => _PosHomeState();
+}
+
+class _PosHomeState extends State<PosHome> {
+  final api = PosApi();
+  final printer = PrinterService();
+  List<Map<String, dynamic>> products = [];
+  List<Map<String, dynamic>> promos = [];
+  List<Map<String, dynamic>> cart = [];
+  String? selectedPromoId;
+  List<String> staff = [];
+  String selectedStaff = '';
+  String category = 'Semua';
+  String outlet = 'DIMSUMTOWN';
+  bool loading = false;
+  String? error;
+  int selectedTab = 0;
+  Timer? _orderAlarmTimer;
+  Timer? _beepTimer;
+  bool _isAlarmRinging = false;
+  final Set<String> _knownNewOrderIds = {};
+  final Set<String> _warnedOverdue = {};
+  bool _firstAlarmSnapshot = true;
+  bool _alarmCheckRunning = false;
+  String? ownerToken;
+  bool get isOwner => ownerToken != null && ownerToken!.isNotEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadLocal();
+    _startOrderAlarm();
+  }
+
+  @override
+  void dispose() {
+    _orderAlarmTimer?.cancel();
+    _beepTimer?.cancel();
+    super.dispose();
+  }
+
+  void _startOrderAlarm() {
+    _orderAlarmTimer?.cancel();
+    _orderAlarmTimer = Timer.periodic(const Duration(seconds: 8), (_) => _checkNewOrders());
+  }
+
+  Future<void> _checkNewOrders() async {
+    if (_alarmCheckRunning) return;
+    _alarmCheckRunning = true;
+    try {
+      final data = await api.call('getCashierOrders');
+      final rows = (data['orders'] as List? ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      final fresh = rows.where((o) =>
+        (o['STATUS_PESANAN'] ?? 'BARU').toString().toUpperCase() == 'BARU' &&
+        (o['ID_TRANSAKSI'] ?? '').toString().isNotEmpty &&
+        !_knownNewOrderIds.contains(o['ID_TRANSAKSI'].toString())
+      ).toList();
+      for (final order in rows) {
+        if ((order['STATUS_PESANAN'] ?? '').toString().toUpperCase() == 'BARU') {
+          _knownNewOrderIds.add(order['ID_TRANSAKSI'].toString());
+        }
+      }
+      final suppressInitialNewOrderAlert = _firstAlarmSnapshot;
+      _firstAlarmSnapshot = false;
+      final now = DateTime.now();
+      final cfg = data['config'] is Map ? Map<String, dynamic>.from(data['config']) : <String, dynamic>{};
+      final overdue = <String>[];
+      final activeOverdue = <String>[];
+      for (final order in rows) {
+        final id = (order['ID_TRANSAKSI'] ?? '').toString();
+        final status = (order['STATUS_PESANAN'] ?? 'BARU').toString().toUpperCase();
+        final stamp = DateTime.tryParse((status == 'BARU' ? order['WAKTU'] : status == 'DIPROSES' ? order['WAKTU_MULAI_PROSES'] : status == 'SIAP DIAMBIL' ? order['WAKTU_SIAP_DIAMBIL'] : '').toString());
+        final limit = status == 'BARU' ? (int.tryParse('${cfg['alertBaruMinutes'] ?? 10}') ?? 10) : status == 'DIPROSES' ? (int.tryParse('${cfg['alertProsesMinutes'] ?? 30}') ?? 30) : status == 'SIAP DIAMBIL' ? (int.tryParse('${cfg['alertSiapMinutes'] ?? 15}') ?? 15) : 0;
+        if (id.isEmpty || stamp == null || limit == 0) continue;
+        final elapsed = now.difference(stamp).inMinutes;
+        final key = '$id|$status';
+        if (elapsed >= limit) {
+          activeOverdue.add('$id ($status ${elapsed} menit)');
+          if (!_warnedOverdue.contains(key)) {
+            _warnedOverdue.add(key);
+            overdue.add('$id ($status ${elapsed} menit)');
+          }
+        }
+      }
+      if (activeOverdue.isNotEmpty) {
+        if (!_isAlarmRinging) {
+          _isAlarmRinging = true;
+          SystemSound.play(SystemSoundType.alert);
+          _beepTimer?.cancel();
+          _beepTimer = Timer.periodic(const Duration(milliseconds: 1300), (_) {
+            if (mounted && _isAlarmRinging) SystemSound.play(SystemSoundType.alert);
+          });
+        }
+      } else {
+        _isAlarmRinging = false;
+        _beepTimer?.cancel();
+        _beepTimer = null;
+        _warnedOverdue.clear();
+      }
+      if (_warnedOverdue.length > 500) _warnedOverdue.clear();
+      if (((!suppressInitialNewOrderAlert && fresh.isNotEmpty) || overdue.isNotEmpty) && mounted) {
+        SystemSound.play(SystemSoundType.alert);
+        final message = [
+          if (!suppressInitialNewOrderAlert && fresh.isNotEmpty) '${fresh.length} pesanan baru masuk',
+          if (overdue.isNotEmpty) 'Melewati batas: ${overdue.join(', ')}',
+        ].join(' · ');
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(message), action: SnackBarAction(label: 'Lihat', onPressed: () => setState(() => selectedTab = 1)), duration: const Duration(seconds: 10)),
+        );
+      }
+    } catch (_) {
+      // Polling alarm is best-effort; it must not interrupt cashier work.
+    } finally {
+      _alarmCheckRunning = false;
+    }
+  }
+
+  Future<void> _loadLocal() async {
+    final p = await SharedPreferences.getInstance();
+    if (!mounted) return;
+    setState(() {
+      outlet = p.getString('outlet_name') ?? 'DIMSUMTOWN';
+    });
+    if ((await api.url).isNotEmpty) await _refresh();
+  }
+
+  Future<void> _refresh() async {
+    setState(() { loading = true; error = null; });
+    try {
+      final data = await api.call('getCashierMasterData');
+      final menu = (data['menu'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+      final names = (data['staff'] as List? ?? []).map((e) => e.toString()).toList();
+      final promoRows = (data['promos'] as List? ?? []).whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+      if (!mounted) return;
+      setState(() {
+        products = menu;
+        promos = promoRows;
+        if (selectedPromoId != null && !promoRows.any((p) => p['ID_PROMO'].toString() == selectedPromoId)) selectedPromoId = null;
+        staff = names;
+        if (selectedStaff.isEmpty && names.isNotEmpty) selectedStaff = names.first;
+        outlet = (data['config'] is Map ? data['config']['outlet'] : null)?.toString() ?? outlet;
+      });
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  List<String> get categories {
+    final values = products.map((e) => (e['KATEGORI'] ?? 'Lainnya').toString()).toSet().toList()..sort();
+    return ['Semua', ...values];
+  }
+
+  List<Map<String, dynamic>> get visibleProducts => products.where((p) =>
+      category == 'Semua' || (p['KATEGORI'] ?? 'Lainnya').toString() == category).toList();
+
+  Map<String, dynamic>? get selectedPromo {
+    for (final p in promos) {
+      if (p['ID_PROMO']?.toString() == selectedPromoId) return p;
+    }
+    return null;
+  }
+
+  bool get isSurprisePromo => (selectedPromo?['JENIS_PROMO'] ?? '').toString().toUpperCase() == 'SURPRISE';
+
+  List<Map<String, dynamic>> get promoItems =>
+      (selectedPromo?['items'] as List? ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+
+  int get displayedItemCount => cart.length + promoItems.length;
+
+  List<Map<String, dynamic>> get checkoutItems {
+    if (isSurprisePromo || selectedPromo == null) {
+      return cart.map((e) => {'sku': e['SKU'], 'qty': e['qty']}).toList();
+    }
+    final quantities = <String, int>{};
+    for (final row in promoItems) {
+      final sku = row['SKU']?.toString() ?? '';
+      quantities[sku] = (quantities[sku] ?? 0) +
+          (int.tryParse(row['QTY']?.toString() ?? '') ?? 1);
+    }
+    for (final row in cart) {
+      final sku = row['SKU']?.toString() ?? '';
+      quantities[sku] = (quantities[sku] ?? 0) +
+          ((row['qty'] as int?) ?? 0);
+    }
+    return quantities.entries.map((e) => {'sku': e.key, 'qty': e.value}).toList();
+  }
+
+  num get total {
+    num value = cart.fold<num>(0, (sum, item) =>
+        sum + (num.tryParse(item['HARGA']?.toString() ?? '') ?? 0) * (item['qty'] as int));
+    final promo = selectedPromo;
+    if (promo == null) return value;
+    if (isSurprisePromo) return (num.tryParse(promo['HARGA_PAKET']?.toString() ?? '') ?? 0) + value;
+    final rows = (promo['items'] as List? ?? []).whereType<Map>();
+    for (final row in rows) {
+      final qty = num.tryParse(row['QTY']?.toString() ?? '') ?? 0;
+      final role = (row['PERAN'] ?? '').toString().toUpperCase();
+      final offer = (row['JENIS_PENAWARAN'] ?? '').toString().toUpperCase();
+      final normal = num.tryParse(row['HARGA_NORMAL']?.toString() ?? '') ?? 0;
+      final special = num.tryParse(row['HARGA_PROMO']?.toString() ?? '') ?? normal;
+      value += qty * (role == 'BONUS' ? 0 : offer == 'HARGA_KHUSUS' ? special : normal);
+    }
+    return value;
+  }
+
+  void _add(Map<String, dynamic> product) {
+    if (isSurprisePromo) {
+      _message('Paket Surprise dibeli sebagai paket tersendiri. Hapus promo Surprise jika ingin menambah menu lain.');
+      return;
+    }
+    setState(() {
+      final sku = product['SKU'].toString();
+      final i = cart.indexWhere((e) => e['SKU'].toString() == sku);
+      if (i >= 0) cart[i]['qty'] = (cart[i]['qty'] as int) + 1;
+      else cart.add({...product, 'qty': 1});
+    });
+  }
+
+  void _qty(int index, int delta) {
+    setState(() {
+      final next = (cart[index]['qty'] as int) + delta;
+      if (next <= 0) cart.removeAt(index); else cart[index]['qty'] = next;
+    });
+  }
+
+  Future<void> _checkout() async {
+    if (cart.isEmpty && selectedPromo == null) return;
+    if (selectedStaff.isEmpty) {
+      _message('Pilih nama petugas terlebih dahulu.');
+      return;
+    }
+    final customer = TextEditingController();
+    final phone = TextEditingController();
+    final note = TextEditingController();
+    final paid = TextEditingController(text: total.toStringAsFixed(0));
+    String method = 'Tunai';
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (context) => StatefulBuilder(builder: (context, setDialog) => AlertDialog(
+        title: const Text('Pembayaran'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          TextField(controller: customer, textCapitalization: TextCapitalization.words, decoration: InputDecoration(labelText: isSurprisePromo ? 'Nama pelanggan *' : 'Nama pelanggan (opsional)', hintText: 'Nama pelanggan')),
+          if (isSurprisePromo) ...[
+            const SizedBox(height: 10),
+            TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Nomor WhatsApp *', hintText: 'Contoh: 081234567890')),
+          ], 
+          const SizedBox(height: 10),
+          TextField(controller: note, maxLines: 2, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(labelText: 'Catatan pesanan (opsional)', hintText: 'Contoh: tanpa saus, ambil jam 15.00', helperText: 'Catatan akan tersimpan bersama transaksi')),
+          const SizedBox(height: 12),
+          DropdownButtonFormField<String>(
+            value: method,
+            decoration: const InputDecoration(labelText: 'Metode pembayaran'),
+            items: ['Tunai', 'QRIS', 'Transfer'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
+            onChanged: (v) => setDialog(() => method = v ?? 'Tunai'),
+          ),
+          const SizedBox(height: 12),
+          TextField(controller: paid, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Uang diterima')),
+          const SizedBox(height: 8),
+          Align(alignment: Alignment.centerLeft, child: Text('Total: Rp ${total.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.bold))),
+          if (selectedPromo != null) Align(alignment: Alignment.centerLeft, child: Text('Promo: ${selectedPromo!['NAMA_PROMO']}', style: const TextStyle(color: Color(0xFFB4532A)))),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(context, false), child: const Text('Batal')),
+          FilledButton(onPressed: () => Navigator.pop(context, true), child: const Text('Simpan transaksi')),
+        ],
+      )),
+    );
+    if (ok != true) return;
+    if (isSurprisePromo && (customer.text.trim().isEmpty || phone.text.replaceAll(RegExp(r'\\D'), '').length < 8)) {
+      _message('Nama pelanggan dan nomor WhatsApp wajib diisi untuk Paket Surprise.');
+      return;
+    }
+    final amount = num.tryParse(paid.text) ?? 0;
+    if (method == 'Tunai' && amount < total) {
+      _message('Uang diterima kurang dari total.');
+      return;
+    }
+    setState(() => loading = true);
+    try {
+      final savedCart = cart.map((e) => {...e}).toList();
+      final result = await api.call('saveCashierOrder', {
+        'customer': customer.text.trim(),
+        'phone': phone.text.trim(),
+        'promoId': selectedPromoId,
+        'note': note.text.trim(),
+        'createdBy': selectedStaff,
+        'method': method,
+        'amountReceived': amount,
+        'items': isSurprisePromo ? <Map<String, dynamic>>[] : checkoutItems,
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final auto = prefs.getBool('auto_print') ?? true;
+      final txId = result['id']?.toString() ?? '-';
+      final savedItems = (result['items'] as List? ?? savedCart.map((e) => {
+        'NAMA_PRODUK': e['NAMA'], 'QTY': e['qty'], 'HARGA': e['HARGA'],
+        'TOTAL_BARIS': (num.parse(e['HARGA'].toString()) * (e['qty'] as int)),
+      }).toList()).whereType<Map>().toList();
+      if (!mounted) return;
+      setState(() { cart.clear(); selectedPromoId = null; });
+      _showReceiptPreview(
+        transactionId: txId,
+        customer: customer.text.trim().isEmpty ? 'Pelanggan umum' : customer.text.trim(),
+        note: note.text.trim(),
+        items: savedItems,
+        total: result['total'] ?? total,
+        paid: result['amountReceived'] ?? amount,
+        change: result['change'] ?? (amount - total),
+        method: method,
+        staffName: selectedStaff,
+      );
+      _message('Transaksi $txId berhasil disimpan.');
+      if (auto) {
+        _printSavedReceipt(
+          prefs: prefs,
+          transactionId: txId,
+          items: savedItems,
+          total: result['total'] ?? total,
+          paid: result['amountReceived'] ?? amount,
+          change: result['change'] ?? (amount - total),
+          method: method,
+          staffName: selectedStaff,
+          customerName: customer.text.trim().isEmpty ? 'Pelanggan umum' : customer.text.trim(),
+          noteText: note.text.trim(),
+        );
+      }
+      _refresh();
+    } catch (e) {
+      _message(e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> _printSavedReceipt({
+    required SharedPreferences prefs,
+    required String transactionId,
+    required List<Map> items,
+    required num total,
+    required num paid,
+    required num change,
+    required String method,
+    required String staffName,
+    required String customerName,
+    required String noteText,
+  }) async {
+    try {
+      final connected = await printer.isConnected;
+      if (!connected) {
+        final mac = prefs.getString('printer_mac');
+        if (mac == null || mac.isEmpty) {
+          throw Exception('Printer belum dipilih. Hubungkan printer di Pengaturan POS.');
+        }
+        await printer.connect(mac);
+      }
+      await printer.printReceipt(
+        mac: prefs.getString('printer_mac'),
+        paperMm: prefs.getInt('paper_mm') ?? 58,
+        outlet: outlet,
+        transactionId: transactionId,
+        customer: customerName,
+        note: noteText,
+        items: items.map((e) => {
+          'name': e['NAMA_PRODUK'] ?? e['NAMA'] ?? 'Menu',
+          'qty': e['QTY'] ?? e['qty'] ?? 1,
+          'price': e['HARGA'] ?? 0,
+          'lineTotal': e['TOTAL_BARIS'] ?? 0,
+        }).toList(),
+        total: total,
+        paid: paid,
+        change: change,
+        paymentMethod: method,
+        staff: staffName,
+      );
+      if (mounted) _message('Struk $transactionId berhasil dicetak.');
+    } catch (e) {
+      if (mounted) _message('Transaksi tersimpan. Cetak struk gagal: ${e.toString().replaceFirst('Exception: ', '')}');
+    }
+  }
+
+  void _showReceiptPreview({
+    required String transactionId,
+    required String customer,
+    required String note,
+    required List<Map> items,
+    required num total,
+    required num paid,
+    required num change,
+    required String method,
+    required String staffName,
+  }) {
+    showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Struk transaksi'),
+        content: SizedBox(
+          width: 380,
+          child: SingleChildScrollView(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Center(child: Text(outlet, style: const TextStyle(fontWeight: FontWeight.w900, fontSize: 18))),
+                const Center(child: Text('STRUK PEMBELIAN')),
+                const Divider(),
+                Text('No: $transactionId'),
+                Text('Pelanggan: $customer'),
+                Text('Kasir: $staffName'),
+                if (note.isNotEmpty) Text('Catatan: $note'),
+                const Divider(),
+                ...items.map((item) => Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 4),
+                  child: Row(children: [
+                    Expanded(child: Text('${item['NAMA_PRODUK'] ?? item['NAMA'] ?? 'Menu'} x${item['QTY'] ?? item['qty'] ?? 1}')),
+                    Text('Rp ${(num.tryParse((item['TOTAL_BARIS'] ?? 0).toString()) ?? 0).toStringAsFixed(0)}'),
+                  ]),
+                )),
+                const Divider(),
+                _receiptLine('TOTAL', total),
+                _receiptLine('DIBAYAR', paid),
+                _receiptLine('KEMBALIAN', change),
+                Text('Metode: $method'),
+                const SizedBox(height: 8),
+                const Center(child: Text('Terima kasih')),
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton.icon(
+            onPressed: () => Share.share(_receiptShareText(transactionId, customer, note, items, total, paid, change, method, staffName), subject: 'Struk DIMSUMTOWN $transactionId'),
+            icon: const Icon(Icons.share),
+            label: const Text('Bagikan'),
+          ),
+          TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Tutup')),
+          FilledButton.icon(
+            onPressed: () async {
+              Navigator.pop(dialogContext);
+              final p = await SharedPreferences.getInstance();
+              await _printSavedReceipt(
+                prefs: p, transactionId: transactionId, items: items,
+                total: total, paid: paid, change: change, method: method,
+                staffName: staffName, customerName: customer, noteText: note,
+              );
+            },
+            icon: const Icon(Icons.print),
+            label: const Text('Cetak ulang'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _receiptShareText(String transactionId, String customer, String note, List<Map> items, num total, num paid, num change, String method, String staffName) {
+    final lines = <String>[
+      outlet, 'STRUK PEMBELIAN', 'No: $transactionId', 'Pelanggan: $customer', 'Kasir: $staffName',
+      if (note.isNotEmpty) 'Catatan: $note',
+      '------------------------------',
+      ...items.map((item) => '${item['NAMA_PRODUK'] ?? item['NAMA'] ?? 'Menu'} x${item['QTY'] ?? item['qty'] ?? 1}  Rp ${(num.tryParse((item['TOTAL_BARIS'] ?? 0).toString()) ?? 0).toStringAsFixed(0)}'),
+      '------------------------------', 'TOTAL: Rp ${total.toStringAsFixed(0)}', 'DIBAYAR: Rp ${paid.toStringAsFixed(0)}',
+      'KEMBALIAN: Rp ${change.toStringAsFixed(0)}', 'Metode: $method', 'Terima kasih telah berbelanja di $outlet.'
+    ];
+    return lines.join('\\n');
+  }
+  Widget _receiptLine(String label, num value) => Padding(
+    padding: const EdgeInsets.symmetric(vertical: 2),
+    child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+      Text(label, style: const TextStyle(fontWeight: FontWeight.w700)),
+      Text('Rp ${value.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.w700)),
+    ]),
+  );
+
+  void _message(String text) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final wide = MediaQuery.sizeOf(context).width >= 850;
+    return Scaffold(
+      appBar: AppBar(
+        title: Row(children: [
+          Container(width: 36, height: 36, decoration: BoxDecoration(color: Theme.of(context).colorScheme.primary, borderRadius: BorderRadius.circular(11)), child: const Icon(Icons.rice_bowl, color: Colors.white)),
+          const SizedBox(width: 10),
+          const Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text('DIMSUMTOWN', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w900)),
+            Text('POINT OF SALE', style: TextStyle(fontSize: 10, letterSpacing: 1.5)),
+          ]),
+        ]),
+        actions: [
+          IconButton(onPressed: _refresh, icon: const Icon(Icons.refresh), tooltip: 'Muat ulang'),
+          if (isOwner)
+            IconButton(
+              onPressed: () => setState(() { ownerToken = null; if (selectedTab == 3) selectedTab = 0; }),
+              icon: const Icon(Icons.logout),
+              tooltip: 'Keluar Owner',
+            )
+          else
+            IconButton(onPressed: _ownerLogin, icon: const Icon(Icons.admin_panel_settings_outlined), tooltip: 'Login Owner'),
+          IconButton(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SettingsPage(api: api, printer: printer))).then((_) => _loadLocal()), icon: const Icon(Icons.settings_outlined), tooltip: 'Pengaturan'),
+          const SizedBox(width: 8),
+        ],
+      ),
+      body: selectedTab == 1
+          ? OrdersPage(api: api)
+          : selectedTab == 2
+              ? SurprisePickupPage(api: api, staff: selectedStaff)
+              : selectedTab == 3 && isOwner
+                  ? OwnerDashboardPage(api: api, ownerToken: ownerToken!)
+          : loading && products.isEmpty
+              ? const Center(child: CircularProgressIndicator())
+              : error != null && products.isEmpty
+                  ? _connectionError()
+                  : wide ? _wideLayout() : _mobileLayout(),
+      bottomNavigationBar: NavigationBar(
+        selectedIndex: selectedTab,
+        onDestinationSelected: (index) => setState(() => selectedTab = index),
+        destinations: [
+          const NavigationDestination(icon: Icon(Icons.point_of_sale_outlined), selectedIcon: Icon(Icons.point_of_sale), label: 'Kasir'),
+          const NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Pesanan'),
+          const NavigationDestination(icon: Icon(Icons.card_giftcard_outlined), selectedIcon: Icon(Icons.card_giftcard), label: 'Pengambilan'),
+          if (isOwner)
+            const NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard), label: 'Owner'),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _ownerLogin() async {
+    final pin = TextEditingController();
+    final accepted = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Login Owner'),
+        content: TextField(
+          controller: pin,
+          autofocus: true,
+          obscureText: true,
+          keyboardType: TextInputType.number,
+          decoration: const InputDecoration(labelText: 'PIN Owner', hintText: 'Masukkan PIN Owner'),
+          onSubmitted: (_) => Navigator.pop(ctx, true),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, true), child: const Text('Masuk')),
+        ],
+      ),
+    );
+    if (accepted != true) { pin.dispose(); return; }
+    try {
+      final result = await api.call('ownerLogin', {'pin': pin.text.trim()});
+      final token = result['token']?.toString() ?? '';
+      if (token.isEmpty) throw Exception('Sesi Owner tidak diterima server.');
+      if (!mounted) return;
+      setState(() { ownerToken = token; selectedTab = 3; });
+      _message('Login Owner berhasil.');
+    } catch (e) {
+      _message(e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      pin.dispose();
+    }
+  }
+
+  Widget _connectionError() => Center(child: ConstrainedBox(
+    constraints: const BoxConstraints(maxWidth: 420),
+    child: Card(child: Padding(padding: const EdgeInsets.all(24), child: Column(mainAxisSize: MainAxisSize.min, children: [
+      const Icon(Icons.cloud_off, size: 48),
+      const SizedBox(height: 12),
+      const Text('Belum terhubung ke database', style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+      const SizedBox(height: 8),
+      Text(error ?? 'Atur URL Web App dan token API terlebih dahulu.', textAlign: TextAlign.center),
+      const SizedBox(height: 16),
+      FilledButton.icon(onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SettingsPage(api: api, printer: printer))), icon: const Icon(Icons.settings), label: const Text('Buka pengaturan')),
+    ]))),
+  ));
+
+  Widget _wideLayout() => Row(children: [
+    Expanded(flex: 7, child: _catalog()),
+    SizedBox(width: 380, child: _cartPanel()),
+  ]);
+
+  Widget _mobileLayout() => Column(children: [
+    Expanded(child: _catalog()),
+    SafeArea(top: false, child: _cartPanel(compact: true)),
+  ]);
+
+  Widget _catalog() => Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+    Padding(padding: const EdgeInsets.fromLTRB(18, 16, 18, 8), child: Row(children: [
+      const Expanded(child: Text('Pilih menu', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800))),
+      if (staff.isNotEmpty) SizedBox(width: 180, child: DropdownButtonFormField<String>(
+        value: selectedStaff,
+        isDense: true,
+        decoration: const InputDecoration(labelText: 'Petugas', border: OutlineInputBorder()),
+        items: staff.map((e) => DropdownMenuItem(value: e, child: Text(e, overflow: TextOverflow.ellipsis))).toList(),
+        onChanged: (v) => setState(() => selectedStaff = v ?? ''),
+      )),
+    ])),
+    SizedBox(height: 48, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 14), children: categories.map((c) => Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 4),
+      child: ChoiceChip(label: Text(c), selected: category == c, onSelected: (_) => setState(() => category = c)),
+    )).toList())),
+    Expanded(child: GridView.builder(
+      padding: const EdgeInsets.all(14),
+      gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+        crossAxisCount: MediaQuery.sizeOf(context).width > 1100 ? 4 : MediaQuery.sizeOf(context).width > 700 ? 3 : 2,
+        childAspectRatio: 1.38, crossAxisSpacing: 12, mainAxisSpacing: 12,
+      ),
+      itemCount: visibleProducts.length,
+      itemBuilder: (context, i) {
+        final p = visibleProducts[i];
+        return InkWell(
+          borderRadius: BorderRadius.circular(16),
+          onTap: () => _add(p),
+          child: Card(shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: BorderSide(color: Colors.brown.withOpacity(.08))), child: Padding(padding: const EdgeInsets.all(14), child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+            Container(width: 38, height: 38, decoration: BoxDecoration(color: const Color(0xFFFFE8D9), borderRadius: BorderRadius.circular(12)), child: const Icon(Icons.rice_bowl, color: Color(0xFFB4532A))),
+            Text((p['NAMA'] ?? 'Menu').toString(), maxLines: 2, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+            Row(children: [
+              Expanded(child: Text('Rp ${p['HARGA'] ?? 0}', style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFFB4532A)))),
+              const Icon(Icons.add_circle, color: Color(0xFFB4532A)),
+            ]),
+          ]))),
+        );
+      },
+    )),
+  ]);
+
+  Widget _cartPanel({bool compact = false}) => Container(
+    decoration: BoxDecoration(color: Colors.white, border: Border(left: BorderSide(color: Colors.black.withOpacity(.06)), top: compact ? BorderSide(color: Colors.black.withOpacity(.08)) : BorderSide.none)),
+    child: Column(mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max, children: [
+      Padding(padding: const EdgeInsets.all(16), child: Row(children: [
+        const Expanded(child: Text('Pesanan', style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800))),
+        Text('${displayedItemCount} item', style: const TextStyle(color: Colors.black54)),
+        IconButton(onPressed: () => setState(() { cart.clear(); selectedPromoId = null; }), icon: const Icon(Icons.delete_outline), tooltip: 'Kosongkan'),
+      ])),
+      Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16),
+        child: DropdownButtonFormField<String?>(
+          value: selectedPromoId,
+          isExpanded: true,
+          decoration: const InputDecoration(labelText: 'Promo / Paket Surprise', prefixIcon: Icon(Icons.local_offer_outlined)),
+          hint: const Text('Tanpa promo'),
+          items: [
+            const DropdownMenuItem<String?>(value: null, child: Text('Tanpa promo')),
+            ...promos.map((p) => DropdownMenuItem<String?>(
+              value: p['ID_PROMO']?.toString(),
+              child: Text('${p['KODE_PROMO'] ?? ''} · ${p['NAMA_PROMO'] ?? 'Promo'}', overflow: TextOverflow.ellipsis),
+            )),
+          ],
+          onChanged: (value) => setState(() {
+            selectedPromoId = value;
+            if ((promos.firstWhere((p) => p['ID_PROMO']?.toString() == value, orElse: () => {})['JENIS_PROMO'] ?? '').toString().toUpperCase() == 'SURPRISE') cart.clear();
+          }),
+        ),
+      ),
+      if (selectedPromo != null)
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+          child: Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(10),
+            decoration: BoxDecoration(color: const Color(0xFFFFF1E8), borderRadius: BorderRadius.circular(10)),
+            child: Text(isSurprisePromo
+              ? 'Paket Surprise · Hak menu disimpan untuk dijadwalkan pengambilannya.'
+              : 'Promo aktif · ${(selectedPromo!['items'] as List? ?? []).length} komponen menu.',
+              style: const TextStyle(fontSize: 12, color: Color(0xFF8C482B))),
+          ),
+        ),
+      if (compact)
+        SizedBox(height: 104, child: _cartItems())
+      else
+        Expanded(child: _cartItems()),
+      Padding(padding: const EdgeInsets.fromLTRB(16, 10, 16, 16), child: Column(children: [
+        Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+          const Text('Total pembayaran', style: TextStyle(color: Colors.black54)),
+          Text('Rp ${total.toStringAsFixed(0)}', style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w900)),
+        ]),
+        const SizedBox(height: 12),
+        SizedBox(width: double.infinity, height: 50, child: FilledButton.icon(
+          onPressed: (cart.isEmpty && selectedPromo == null) || loading ? null : _checkout,
+          icon: const Icon(Icons.point_of_sale),
+          label: Text(loading ? 'Memproses...' : 'Bayar · Rp ${total.toStringAsFixed(0)}'),
+        )),
+      ])),
+    ]),
+  );
+
+  Widget _cartItems() {
+    if (cart.isEmpty && promoItems.isEmpty) {
+      return const Center(child: Text('Belum ada menu dipilih', style: TextStyle(color: Colors.black45)));
+    }
+    return ListView(
+      shrinkWrap: true,
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      children: [
+        if (selectedPromo != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Text(
+              isSurprisePromo ? 'ISI PAKET SURPRISE' : 'MENU DALAM PROMO',
+              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Color(0xFF9A512F)),
+            ),
+          ),
+        ...promoItems.map((item) {
+          final qty = int.tryParse(item['QTY']?.toString() ?? '') ?? 1;
+          final bonus = (item['PERAN'] ?? '').toString().toUpperCase() == 'BONUS';
+          final special = (item['JENIS_PENAWARAN'] ?? '').toString().toUpperCase() == 'HARGA_KHUSUS';
+          final normal = num.tryParse(item['HARGA_NORMAL']?.toString() ?? '') ?? 0;
+          final price = isSurprisePromo ? 0 : bonus ? 0 : special
+              ? (num.tryParse(item['HARGA_PROMO']?.toString() ?? '') ?? normal)
+              : normal;
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 5),
+            child: Row(children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(item['NAMA_MENU']?.toString() ?? 'Menu', style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(bonus ? 'BONUS PROMO' : 'Qty $qty · Rp ${price.toStringAsFixed(0)}',
+                    style: const TextStyle(color: Colors.black54, fontSize: 12)),
+              ])),
+              Text(bonus || isSurprisePromo ? 'GRATIS' : 'Rp ${(price * qty).toStringAsFixed(0)}',
+                  style: const TextStyle(fontWeight: FontWeight.w700)),
+            ]),
+          );
+        }),
+        if (cart.isNotEmpty && selectedPromo != null)
+          const Padding(
+            padding: EdgeInsets.only(top: 8, bottom: 4),
+            child: Text('TAMBAHAN MENU', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.black54)),
+          ),
+        ...cart.asMap().entries.map((entry) {
+          final i = entry.key;
+          final item = entry.value;
+          final price = num.tryParse(item['HARGA']?.toString() ?? '') ?? 0;
+          return Padding(
+            padding: const EdgeInsets.symmetric(vertical: 3),
+            child: Row(children: [
+              Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(item['NAMA'].toString(), maxLines: 1, overflow: TextOverflow.ellipsis, style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text('Rp ${price.toStringAsFixed(0)}', style: const TextStyle(color: Colors.black54, fontSize: 12)),
+              ])),
+              IconButton(onPressed: () => _qty(i, -1), icon: const Icon(Icons.remove_circle_outline)),
+              Text(item['qty'].toString(), style: const TextStyle(fontWeight: FontWeight.bold)),
+              IconButton(onPressed: () => _qty(i, 1), icon: const Icon(Icons.add_circle_outline)),
+            ]),
+          );
+        }),
+      ],
+    );
+  }
+}
+
+
+class OrdersPage extends StatefulWidget {
+  final PosApi api;
+  const OrdersPage({super.key, required this.api});
+
+  @override
+  State<OrdersPage> createState() => _OrdersPageState();
+}
+
+class _OrdersPageState extends State<OrdersPage> {
+  final PrinterService printer = PrinterService();
+  List<Map<String, dynamic>> orders = [];
+  bool loading = false;
+  String filter = 'Semua';
+  String? error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+    _pollOrders();
+  }
+
+  Future<void> _pollOrders() async {
+    while (mounted) {
+      await Future<void>.delayed(const Duration(seconds: 8));
+      if (!mounted) break;
+      await _load(silent: true);
+    }
+  }
+
+  Future<void> _load({bool silent = false}) async {
+    if (!silent) setState(() { loading = true; error = null; });
+    try {
+      final data = await widget.api.call('getCashierOrders');
+      final rows = (data['orders'] as List? ?? [])
+          .whereType<Map>()
+          .map((e) => Map<String, dynamic>.from(e))
+          .toList();
+      if (!mounted) return;
+      setState(() {
+        orders = rows.reversed.toList();
+      });
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted && !silent) setState(() => loading = false);
+    }
+  }
+
+  List<Map<String, dynamic>> get visibleOrders => orders.where((o) {
+    if (filter == 'Semua') return true;
+    return (o['STATUS_PESANAN'] ?? 'BARU').toString().toUpperCase() == filter;
+  }).toList();
+
+  String _money(dynamic value) =>
+      'Rp ${(num.tryParse(value?.toString() ?? '') ?? 0).toStringAsFixed(0)}';
+
+  Color _statusColor(String status) {
+    switch (status) {
+      case 'BARU': return Colors.blue;
+      case 'DIPROSES': return Colors.orange;
+      case 'SIAP DIAMBIL': return Colors.green;
+      case 'SELESAI': return Colors.grey;
+      case 'TERJADWAL': return Colors.deepPurple;
+      default: return Colors.brown;
+    }
+  }
+
+  final Set<String> updatingIds = {};
+
+  Future<void> _changeStatus(Map<String, dynamic> order, String status) async {
+    final id = (order['ID_TRANSAKSI'] ?? '').toString();
+    if (id.isEmpty || updatingIds.contains(id)) return;
+    final index = orders.indexWhere((o) => (o['ID_TRANSAKSI'] ?? '').toString() == id);
+    if (index < 0) return;
+    final oldStatus = (orders[index]['STATUS_PESANAN'] ?? 'BARU').toString();
+    // Optimistic UI: change the card immediately; server confirmation follows.
+    setState(() {
+      updatingIds.add(id);
+      orders[index]['STATUS_PESANAN'] = status;
+    });
+    try {
+      await widget.api.call('updateOrderStatus', {'id': id, 'status': status});
+      if (!mounted) return;
+      setState(() => updatingIds.remove(id));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Status $id menjadi $status.')),
+      );
+      // Refresh in background; do not block the visible status change.
+      _load(silent: true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        final i = orders.indexWhere((o) => (o['ID_TRANSAKSI'] ?? '').toString() == id);
+        if (i >= 0) orders[i]['STATUS_PESANAN'] = oldStatus;
+        updatingIds.remove(id);
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('Status gagal diubah: ${e.toString().replaceFirst('Exception: ', '')}')),
+      );
+    }
+  }
+
+  Future<void> _details(Map<String, dynamic> order) async {
+    final id = (order['ID_TRANSAKSI'] ?? '').toString();
+    try {
+      final data = await widget.api.call('getOrderDetails', {'id': id});
+      final items = (data['items'] as List? ?? []).whereType<Map>().toList();
+      final detailOrder = data['order'] is Map
+          ? Map<String, dynamic>.from(data['order'] as Map)
+          : Map<String, dynamic>.from(order);
+      final pickup = data['surprisePickup'] is Map
+          ? Map<String, dynamic>.from(data['surprisePickup'] as Map)
+          : null;
+      if (!mounted) return;
+      showDialog<void>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('Detail $id'),
+          content: SizedBox(
+            width: 420,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text((detailOrder['NAMA_PELANGGAN'] ?? 'Pelanggan').toString(),
+                      style: const TextStyle(fontWeight: FontWeight.w700)),
+                  if ((detailOrder['NO_TELEPON'] ?? '').toString().isNotEmpty)
+                    Text('WhatsApp: ${detailOrder['NO_TELEPON']}'),
+                  if ((detailOrder['TANGGAL_AMBIL'] ?? '').toString().isNotEmpty ||
+                      (detailOrder['WAKTU_AMBIL'] ?? '').toString().isNotEmpty)
+                    Text('Jadwal pengambilan: ${detailOrder['TANGGAL_AMBIL'] ?? '-'} ${detailOrder['WAKTU_AMBIL'] ?? ''}'),
+                  if (pickup != null) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(10),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFFEAF7EE),
+                        borderRadius: BorderRadius.circular(10),
+                      ),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Text(
+                          (pickup['status'] ?? detailOrder['STATUS_PESANAN'] ?? '').toString().toUpperCase() == 'SELESAI'
+                              ? 'BUKTI DIGITAL PENGAMBILAN'
+                              : 'RINGKASAN JADWAL PENGAMBILAN',
+                          style: const TextStyle(fontWeight: FontWeight.w800, color: Color(0xFF246B3B)),
+                        ),
+                        const SizedBox(height: 4),
+                        Text('Status: ${pickup['status'] ?? detailOrder['STATUS_PESANAN'] ?? '-'}'),
+                        Text('Jumlah diambil: ${pickup['qty'] ?? 0}'),
+                        Text('Hak awal: ${pickup['awal'] ?? 0} · Terpakai: ${pickup['terpakai'] ?? 0} · Sisa: ${pickup['sisa'] ?? 0}'),
+                      ]),
+                    ),
+                  ],
+                  const Divider(),
+                  ...items.map((item) => Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 5),
+                    child: Row(children: [
+                      Expanded(child: Text('${item['NAMA_PRODUK'] ?? item['SKU'] ?? 'Menu'}')),
+                      Text('x${item['QTY'] ?? 1}'),
+                      const SizedBox(width: 12),
+                      Text(_money(item['TOTAL_BARIS'])),
+                    ]),
+                  )),
+                  const Divider(),
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: Text('Total: ${_money(order['TOTAL'])}', style: const TextStyle(fontWeight: FontWeight.bold)),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            if (pickup != null &&
+                (pickup['status'] ?? detailOrder['STATUS_PESANAN'] ?? '').toString().toUpperCase() == 'SELESAI')
+              OutlinedButton.icon(
+                onPressed: () => _printPickupReceipt(detailOrder, items),
+                icon: const Icon(Icons.print_outlined),
+                label: const Text('Cetak bukti'),
+              ),
+            TextButton(onPressed: () => Navigator.pop(context), child: const Text('Tutup')),
+          ],
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+        );
+      }
+    }
+  }
+
+  Future<void> _printPickupReceipt(
+    Map<String, dynamic> order,
+    List<Map> items,
+  ) async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      final id = (order['ID_TRANSAKSI'] ?? '').toString();
+      final connected = await printer.isConnected;
+      final mac = prefs.getString('printer_mac');
+      if (!connected) {
+        if (mac == null || mac.isEmpty) {
+          throw Exception('Printer belum dipilih. Hubungkan printer di Pengaturan POS.');
+        }
+        await printer.connect(mac);
+      }
+      await printer.printPickupReceipt(
+        mac: mac,
+        paperMm: prefs.getInt('paper_mm') ?? 58,
+        outlet: prefs.getString('outlet_name') ?? 'DIMSUMTOWN',
+        transactionId: id,
+        customer: (order['NAMA_PELANGGAN'] ?? 'Pelanggan').toString(),
+        phone: (order['NO_TELEPON'] ?? '-').toString(),
+        items: items.map((e) => {
+          'name': e['NAMA_PRODUK'] ?? e['SKU'] ?? 'Menu Surprise',
+          'qty': e['QTY'] ?? 1,
+        }).toList(),
+        pickupDate: (order['TANGGAL_AMBIL'] ?? '-').toString(),
+        pickupTime: (order['WAKTU_AMBIL'] ?? '-').toString(),
+        staff: (order['DIBUAT_OLEH'] ?? 'Kasir').toString(),
+      );
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Bukti pengambilan berhasil dicetak.')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('Cetak bukti gagal: ${e.toString().replaceFirst('Exception: ', '')}')),
+        );
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    const statuses = ['Semua', 'BARU', 'DIPROSES', 'SIAP DIAMBIL', 'SELESAI', 'TERJADWAL'];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+          child: Row(children: [
+            const Expanded(child: Text('Antrean & pesanan', style: TextStyle(fontSize: 21, fontWeight: FontWeight.w800))),
+            IconButton(onPressed: loading ? null : _load, icon: const Icon(Icons.refresh), tooltip: 'Muat ulang'),
+          ]),
+        ),
+        SizedBox(
+          height: 48,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 12),
+            children: statuses.map((s) => Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 4),
+              child: ChoiceChip(
+                label: Text('$s (${s == 'Semua' ? orders.length : orders.where((o) => (o['STATUS_PESANAN'] ?? 'BARU').toString().toUpperCase() == s).length})'),
+                selected: filter == s,
+                onSelected: (_) => setState(() => filter = s),
+              ),
+            )).toList(),
+          ),
+        ),
+        if (error != null)
+          Expanded(child: Center(child: Padding(
+            padding: const EdgeInsets.all(24),
+            child: Column(mainAxisSize: MainAxisSize.min, children: [
+              const Icon(Icons.cloud_off, size: 42),
+              const SizedBox(height: 8),
+              Text(error!, textAlign: TextAlign.center),
+              const SizedBox(height: 12),
+              FilledButton.icon(onPressed: _load, icon: const Icon(Icons.refresh), label: const Text('Coba lagi')),
+            ]),
+          )))
+        else if (loading && orders.isEmpty)
+          const Expanded(child: Center(child: CircularProgressIndicator()))
+        else if (visibleOrders.isEmpty)
+          const Expanded(child: Center(child: Text('Belum ada pesanan pada status ini.')))
+        else
+          Expanded(
+            child: RefreshIndicator(
+              onRefresh: _load,
+              child: ListView.separated(
+                padding: const EdgeInsets.fromLTRB(14, 8, 14, 16),
+                itemCount: visibleOrders.length,
+                separatorBuilder: (_, __) => const SizedBox(height: 9),
+                itemBuilder: (context, index) {
+                  final order = visibleOrders[index];
+                  final status = (order['STATUS_PESANAN'] ?? 'BARU').toString().toUpperCase();
+                  final id = (order['ID_TRANSAKSI'] ?? '-').toString();
+                  final name = (order['NAMA_PELANGGAN'] ?? 'Pelanggan').toString();
+                  final date = (order['WAKTU'] ?? '').toString().replaceFirst('T', ' ');
+                  return Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(14),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Row(children: [
+                          Expanded(child: Text(id, style: const TextStyle(fontWeight: FontWeight.w800))),
+                          Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                            decoration: BoxDecoration(
+                              color: _statusColor(status).withValues(alpha: .12),
+                              borderRadius: BorderRadius.circular(20),
+                            ),
+                            child: Text(status, style: TextStyle(color: _statusColor(status), fontSize: 11, fontWeight: FontWeight.bold)),
+                          ),
+                        ]),
+                        const SizedBox(height: 7),
+                        Text(name, style: const TextStyle(fontSize: 16, fontWeight: FontWeight.w700)),
+                        const SizedBox(height: 4),
+                        Text('${order['JENIS'] ?? 'OFFLINE'} • $date', style: const TextStyle(color: Colors.black54, fontSize: 12)),
+                        const SizedBox(height: 5),
+                        Text(_money(order['TOTAL']), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
+                        const SizedBox(height: 10),
+                        Wrap(spacing: 8, runSpacing: 6, children: [
+                          OutlinedButton.icon(
+                            onPressed: () => _details(order),
+                            icon: const Icon(Icons.visibility_outlined, size: 17),
+                            label: const Text('Detail'),
+                          ),
+                          if (status == 'BARU')
+                            FilledButton.tonal(onPressed: updatingIds.contains(id) ? null : () => _changeStatus(order, 'DIPROSES'), child: updatingIds.contains(id) ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Proses')),
+                          if (status == 'DIPROSES')
+                            FilledButton.tonal(onPressed: updatingIds.contains(id) ? null : () => _changeStatus(order, 'SIAP DIAMBIL'), child: updatingIds.contains(id) ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Siap diambil')),
+                          if (status == 'SIAP DIAMBIL')
+                            FilledButton(onPressed: updatingIds.contains(id) ? null : () => _changeStatus(order, 'SELESAI'), child: updatingIds.contains(id) ? const SizedBox(width: 18, height: 18, child: CircularProgressIndicator(strokeWidth: 2)) : const Text('Selesaikan')),
+                          if (status == 'TERJADWAL')
+                            FilledButton.tonal(onPressed: () => _changeStatus(order, 'BARU'), child: const Text('Masukkan antrean')),
+                        ]),
+                      ]),
+                    ),
+                  );
+                },
+              ),
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+class SettingsPage extends StatefulWidget {
+  final PosApi api;
+  final PrinterService printer;
+  const SettingsPage({super.key, required this.api, required this.printer});
+  @override
+  State<SettingsPage> createState() => _SettingsPageState();
+}
+
+class _SettingsPageState extends State<SettingsPage> {
+  final url = TextEditingController();
+  final token = TextEditingController();
+  final outlet = TextEditingController(text: 'DIMSUMTOWN');
+  List<dynamic> devices = [];
+  String? mac;
+  String? deviceName;
+  int paper = 58;
+  bool autoPrint = true;
+  bool busy = false;
+  String status = 'Printer belum dipilih';
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    final p = await SharedPreferences.getInstance();
+    url.text = await widget.api.url;
+    token.text = await widget.api.token;
+    outlet.text = p.getString('outlet_name') ?? 'DIMSUMTOWN';
+    paper = p.getInt('paper_mm') ?? 58;
+    autoPrint = p.getBool('auto_print') ?? true;
+    mac = p.getString('printer_mac');
+    deviceName = p.getString('printer_name');
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _save() async {
+    setState(() => busy = true);
+    try {
+      await widget.api.saveConfig(url: url.text, token: token.text);
+      final p = await SharedPreferences.getInstance();
+      await p.setString('outlet_name', outlet.text.trim());
+      await p.setInt('paper_mm', paper);
+      await p.setBool('auto_print', autoPrint);
+      if (mac != null) await p.setString('printer_mac', mac!);
+      if (deviceName != null) await p.setString('printer_name', deviceName!);
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pengaturan tersimpan.')));
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _scan() async {
+    setState(() => busy = true);
+    try {
+      final found = await widget.printer.pairedDevices();
+      setState(() => devices = found);
+      if (found.isEmpty) status = 'Belum ada printer yang dipairing. Pairing melalui Bluetooth Android terlebih dahulu.';
+    } catch (e) {
+      status = e.toString().replaceFirst('Exception: ', '');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _connect(String address, String name) async {
+    setState(() => busy = true);
+    try {
+      await widget.printer.connect(address);
+      mac = address;
+      deviceName = name;
+      final p = await SharedPreferences.getInstance();
+      await p.setString('printer_mac', address);
+      await p.setString('printer_name', name);
+      status = await widget.printer.isConnected ? 'Terhubung ke $name' : 'Perangkat tersimpan, koneksi belum aktif.';
+    } catch (e) {
+      status = e.toString().replaceFirst('Exception: ', '');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  Future<void> _test() async {
+    setState(() => busy = true);
+    try {
+      await widget.printer.testPrint(paperMm: paper, outlet: outlet.text, mac: mac);
+      status = 'Test print berhasil dikirim.';
+    } catch (e) {
+      status = e.toString().replaceFirst('Exception: ', '');
+    } finally {
+      if (mounted) setState(() => busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('Pengaturan POS')),
+    body: ListView(padding: const EdgeInsets.all(16), children: [
+      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Koneksi database', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 12),
+        TextField(controller: url, decoration: const InputDecoration(labelText: 'URL Web App GAS', hintText: 'https://script.google.com/macros/s/.../exec')),
+        const SizedBox(height: 10),
+        TextField(controller: token, obscureText: true, decoration: const InputDecoration(labelText: 'Token API Android')),
+        const SizedBox(height: 10),
+        TextField(controller: outlet, decoration: const InputDecoration(labelText: 'Nama outlet')),
+      ]))),
+      const SizedBox(height: 12),
+      Card(child: Padding(padding: const EdgeInsets.all(16), child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+        const Text('Printer Bluetooth', style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold)),
+        const SizedBox(height: 6),
+        Text(status, style: const TextStyle(color: Colors.black54)),
+        const SizedBox(height: 12),
+        OutlinedButton.icon(onPressed: busy ? null : _scan, icon: const Icon(Icons.bluetooth_searching), label: const Text('Tampilkan printer yang sudah dipairing')),
+        ...devices.map((d) {
+          final name = d.name?.toString() ?? 'Printer Bluetooth';
+          final address = d.macAdress?.toString() ?? '';
+          return ListTile(
+            contentPadding: EdgeInsets.zero,
+            leading: const Icon(Icons.print),
+            title: Text(name),
+            subtitle: Text(address),
+            trailing: FilledButton.tonal(onPressed: busy || address.isEmpty ? null : () => _connect(address, name), child: const Text('Hubungkan')),
+          );
+        }),
+        if (deviceName != null) Text('Printer pilihan: $deviceName', style: const TextStyle(fontWeight: FontWeight.w600)),
+        const SizedBox(height: 12),
+        const Text('Lebar kertas'),
+        const SizedBox(height: 8),
+        Wrap(spacing: 8, children: [58, 78, 80, 88].map((v) => ChoiceChip(label: Text('$v mm'), selected: paper == v, onSelected: (_) => setState(() => paper = v))).toList()),
+        const SizedBox(height: 10),
+        SwitchListTile(contentPadding: EdgeInsets.zero, title: const Text('Cetak otomatis setelah transaksi'), value: autoPrint, onChanged: (v) => setState(() => autoPrint = v)),
+        OutlinedButton.icon(onPressed: busy ? null : _test, icon: const Icon(Icons.receipt_long), label: const Text('Test print')),
+      ]))),
+      const SizedBox(height: 16),
+      FilledButton.icon(onPressed: busy ? null : _save, icon: const Icon(Icons.save), label: Text(busy ? 'Memproses...' : 'Simpan pengaturan')),
+      const SizedBox(height: 20),
+      const Text('Catatan: pairing printer dilakukan satu kali melalui Pengaturan Bluetooth Android. Setelah itu pilih perangkat di sini.', style: TextStyle(color: Colors.black54)),
+    ]),
+  );
+}
+
+
+class SurprisePickupPage extends StatefulWidget {
+  final PosApi api;
+  final String staff;
+  const SurprisePickupPage({super.key, required this.api, required this.staff});
+
+  @override
+  State<SurprisePickupPage> createState() => _SurprisePickupPageState();
+}
+
+class _SurprisePickupPageState extends State<SurprisePickupPage> {
+  final phone = TextEditingController();
+  List<Map<String, dynamic>> rights = [];
+  bool loading = false;
+  String? error;
+
+  @override
+  void dispose() {
+    phone.dispose();
+    super.dispose();
+  }
+
+  Future<void> _search() async {
+    final value = phone.text.replaceAll(RegExp(r'\\D'), '');
+    if (value.length < 8) {
+      setState(() => error = 'Masukkan nomor WhatsApp minimal 8 angka.');
+      return;
+    }
+    setState(() { loading = true; error = null; rights = []; });
+    try {
+      final data = await widget.api.call('findSurpriseRights', {'phone': value});
+      final rows = (data['rights'] ?? data['data'] ?? data['items'] ?? data['result'] ?? data['value'])
+          as List? ?? [];
+      if (!mounted) return;
+      setState(() => rights = rows.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList());
+      if (rights.isEmpty) setState(() => error = 'Tidak ada hak Paket Surprise aktif untuk nomor tersebut.');
+    } catch (e) {
+      if (mounted) setState(() => error = e.toString().replaceFirst('Exception: ', ''));
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> _schedule(Map<String, dynamic> right) async {
+    final qty = TextEditingController(text: '1');
+    DateTime date = DateTime.now().add(const Duration(days: 1));
+    String time = '11:00';
+    final result = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (ctx) => StatefulBuilder(builder: (ctx, setDialog) => AlertDialog(
+        title: const Text('Jadwalkan pengambilan'),
+        content: Column(mainAxisSize: MainAxisSize.min, children: [
+          Text(right['namaMenu']?.toString() ?? 'Menu Surprise'),
+          Text('Sisa hak: ${right['sisa'] ?? 0}'),
+          const SizedBox(height: 12),
+          TextField(controller: qty, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Jumlah yang diambil')),
+          const SizedBox(height: 10),
+          OutlinedButton.icon(
+            onPressed: () async {
+              final picked = await showDatePicker(
+                context: ctx,
+                initialDate: date,
+                firstDate: DateTime.now().add(const Duration(days: 1)),
+                lastDate: DateTime.now().add(const Duration(days: 365)),
+              );
+              if (picked != null) setDialog(() => date = picked);
+            },
+            icon: const Icon(Icons.calendar_month),
+            label: Text('${date.day.toString().padLeft(2, '0')}/${date.month.toString().padLeft(2, '0')}/${date.year}'),
+          ),
+          DropdownButtonFormField<String>(
+            value: time,
+            decoration: const InputDecoration(labelText: 'Jam pengambilan'),
+            items: List.generate(22, (i) {
+              final minutes = 11 * 60 + i * 30;
+              final label = '${(minutes ~/ 60).toString().padLeft(2, '0')}:${(minutes % 60).toString().padLeft(2, '0')}';
+              return DropdownMenuItem(value: label, child: Text(label));
+            }),
+            onChanged: (v) => setDialog(() => time = v ?? time),
+          ),
+          const SizedBox(height: 8),
+          const Text('Pemesanan wajib dilakukan minimal H-1.', style: TextStyle(fontSize: 12, color: Colors.black54)),
+        ]),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+          FilledButton(onPressed: () => Navigator.pop(ctx, {
+            'qty': int.tryParse(qty.text) ?? 0,
+            'date': '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}',
+            'time': time,
+          }), child: const Text('Simpan jadwal')),
+        ],
+      )),
+    );
+    qty.dispose();
+    if (result == null) return;
+    setState(() => loading = true);
+    try {
+      final response = await widget.api.call('scheduleSurprisePickup', {
+        'idHak': right['idHak'],
+        'qty': result['qty'],
+        'date': result['date'],
+        'time': result['time'],
+        'staff': widget.staff,
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(response['message']?.toString() ?? 'Pengambilan berhasil dijadwalkan.')),
+      );
+      await _search();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
+      );
+    } finally {
+      if (mounted) setState(() => loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Padding(
+    padding: const EdgeInsets.all(16),
+    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+      const Text('Pengambilan Paket Surprise', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w800)),
+      const SizedBox(height: 6),
+      const Text('Cari hak pelanggan menggunakan nomor WhatsApp. Jadwal pengambilan dibuat minimal H-1.'),
+      const SizedBox(height: 16),
+      Row(children: [
+        Expanded(child: TextField(
+          controller: phone,
+          keyboardType: TextInputType.phone,
+          decoration: const InputDecoration(
+            labelText: 'Nomor WhatsApp pelanggan',
+            hintText: 'Contoh: 081234567890',
+            border: OutlineInputBorder(),
+            prefixIcon: Icon(Icons.phone),
+          ),
+          onSubmitted: (_) => _search(),
+        )),
+        const SizedBox(width: 8),
+        FilledButton(onPressed: loading ? null : _search, child: const Text('Cari')),
+      ]),
+      const SizedBox(height: 12),
+      if (loading) const LinearProgressIndicator(),
+      if (error != null) Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Text(error!, style: const TextStyle(color: Colors.deepOrange)),
+      ),
+      Expanded(
+        child: rights.isEmpty
+          ? const Center(child: Text('Hak Surprise pelanggan akan tampil di sini.', textAlign: TextAlign.center))
+          : ListView.separated(
+              itemCount: rights.length,
+              separatorBuilder: (_, __) => const SizedBox(height: 10),
+              itemBuilder: (context, i) {
+                final r = rights[i];
+                return Card(
+                  child: Padding(
+                    padding: const EdgeInsets.all(14),
+                    child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                      Text(r['namaPromo']?.toString() ?? 'Paket Surprise', style: const TextStyle(fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      Text(r['namaMenu']?.toString() ?? 'Menu'),
+                      Text('Pelanggan: ${r['nama'] ?? '-'}'),
+                      Text('Sisa hak: ${r['sisa'] ?? 0}', style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFFB4532A))),
+                      const SizedBox(height: 10),
+                      SizedBox(width: double.infinity, child: FilledButton.icon(
+                        onPressed: loading ? null : () => _schedule(r),
+                        icon: const Icon(Icons.calendar_month),
+                        label: const Text('Jadwalkan pengambilan'),
+                      )),
+                    ]),
+                  ),
+                );
+              },
+            ),
+      ),
+    ]),
+  );
+}
+
+
+class OwnerDashboardPage extends StatefulWidget {
+  final PosApi api;
+  final String ownerToken;
+  const OwnerDashboardPage({super.key, required this.api, required this.ownerToken});
+  @override
+  State<OwnerDashboardPage> createState() => _OwnerDashboardPageState();
+}
+
+class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
+  bool loading=true, saving=false;
+  String? error;
+  Map<String,dynamic> data={};
+  int tab=0;
+  Map<String,dynamic> report={};
+  DateTime from=DateTime.now(), to=DateTime.now();
+  @override void initState(){super.initState();load();}
+  String key(DateTime d)=>d.year.toString().padLeft(4,'0')+'-'+d.month.toString().padLeft(2,'0')+'-'+d.day.toString().padLeft(2,'0');
+  String money(dynamic v)=>'Rp '+(num.tryParse(v?.toString()??'')??0).toStringAsFixed(0);
+  List<Map> get menus=>(data['menuAll'] as List? ?? []).whereType<Map>().toList();
+  Future<void> load()async{setState(()=>loading=true);try{final r=await widget.api.call('getOwnerData',{'ownerToken':widget.ownerToken});if(mounted)setState(()=>data=r);}catch(e){if(mounted)setState(()=>error=e.toString());}finally{if(mounted)setState(()=>loading=false);}}
+  Future<void> editMenu([Map? m])async{
+    final n=TextEditingController(text:(m?['NAMA']??'').toString()),p=TextEditingController(text:(m?['HARGA']??'').toString()),c=TextEditingController(text:(m?['KATEGORI']??'Dimsum').toString());
+    String st=(m?['STATUS']??'AKTIF').toString().toUpperCase();
+    final ok=await showDialog<bool>(context:context,builder:(x)=>StatefulBuilder(builder:(x,refresh)=>AlertDialog(title:Text(m==null?'Tambah menu':'Edit menu'),content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:n,decoration:const InputDecoration(labelText:'Nama')),TextField(controller:p,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Harga')),TextField(controller:c,decoration:const InputDecoration(labelText:'Kategori')),DropdownButton<String>(value:st,items:const [DropdownMenuItem(value:'AKTIF',child:Text('Aktif')),DropdownMenuItem(value:'NONAKTIF',child:Text('Nonaktif'))],onChanged:(v)=>refresh(()=>st=v??'AKTIF'))]),actions:[TextButton(onPressed:()=>Navigator.pop(x,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(x,true),child:const Text('Simpan'))])));
+    if(ok!=true)return;
+    try{await widget.api.call('ownerSaveMenu',{'ownerToken':widget.ownerToken,'sku':m?['SKU']??'','name':n.text,'price':num.tryParse(p.text.replaceAll('.',''))??-1,'category':c.text,'status':st});await load();}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+  }
+  Future<void> promos()async{try{final r=await widget.api.call('ownerGetPromoData',{'ownerToken':widget.ownerToken});final ps=(r['promos'] as List? ?? []).whereType<Map>().toList();if(!mounted)return;await showDialog<void>(context:context,builder:(x)=>AlertDialog(title:const Text('Promo terdaftar'),content:SizedBox(width:480,child:ps.isEmpty?const Text('Belum ada promo'):ListView(shrinkWrap:true,children:ps.map((p)=>ListTile(title:Text((p['NAMA_PROMO']??'-').toString()),subtitle:Text((p['KODE_PROMO']??'').toString()+' · '+(p['STATUS']??'').toString()),trailing:Switch(value:(p['STATUS']??'').toString().toUpperCase()=='AKTIF',onChanged:(v)async{await widget.api.call('ownerSetPromoStatus',{'ownerToken':widget.ownerToken,'id':p['ID_PROMO'],'status':v?'AKTIF':'NONAKTIF'});if(x.mounted)Navigator.pop(x);promos();}))).toList())),actions:[TextButton(onPressed:()=>Navigator.pop(x),child:const Text('Tutup'))]));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}
+  Future<void> runReport()async{try{final r=await widget.api.call('ownerGetReport',{'ownerToken':widget.ownerToken,'start':key(from),'end':key(to)});if(mounted)setState(()=>report=r);}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}
+  Future<void> settings()async{
+    final cap=TextEditingController(text:(data['config']?['capacity']??5).toString()),slot=TextEditingController(text:(data['config']?['slotMinutes']??30).toString()),a=TextEditingController(text:(data['config']?['alertBaruMinutes']??10).toString()),b=TextEditingController(text:(data['config']?['alertProsesMinutes']??30).toString()),c=TextEditingController(text:(data['config']?['alertSiapMinutes']??15).toString()),staff=TextEditingController(text:((data['staff'] as List? ?? []).join(', ')));
+    final ok=await showDialog<bool>(context:context,builder:(x)=>AlertDialog(title:const Text('Pengaturan operasional'),content:SizedBox(width:440,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:cap,decoration:const InputDecoration(labelText:'Kapasitas slot')),TextField(controller:slot,decoration:const InputDecoration(labelText:'Durasi slot 15/30/60 menit')),TextField(controller:a,decoration:const InputDecoration(labelText:'Alarm BARU (menit)')),TextField(controller:b,decoration:const InputDecoration(labelText:'Alarm DIPROSES (menit)')),TextField(controller:c,decoration:const InputDecoration(labelText:'Alarm SIAP DIAMBIL (menit)')),TextField(controller:staff,decoration:const InputDecoration(labelText:'Petugas (pisahkan koma)'))]))),actions:[TextButton(onPressed:()=>Navigator.pop(x,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(x,true),child:const Text('Simpan'))]));
+    if(ok!=true)return;
+    try{await widget.api.call('ownerSaveSettings',{'ownerToken':widget.ownerToken,'capacity':int.tryParse(cap.text),'slotMinutes':int.tryParse(slot.text),'alertBaruMinutes':int.tryParse(a.text),'alertProsesMinutes':int.tryParse(b.text),'alertSiapMinutes':int.tryParse(c.text),'staff':staff.text.split(',').map((x)=>x.trim()).where((x)=>x.isNotEmpty).toList()});await load();}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+  }
+  @override Widget build(BuildContext context){
+    final orders=(data['orders'] as List? ?? []).whereType<Map>().toList();
+    final today=DateTime.now();
+    final todays=orders.where((o){final d=DateTime.tryParse((o['WAKTU']??'').toString());return d!=null&&d.year==today.year&&d.month==today.month&&d.day==today.day;}).toList();
+    final pages=<Widget>[
+      ListView(padding:const EdgeInsets.all(16),children:[Text('Dashboard Owner',style:Theme.of(context).textTheme.headlineSmall),Wrap(spacing:8,children:[_metric('Omzet hari ini',money(todays.fold<num>(0,(v,o)=>v+(num.tryParse(o['TOTAL']?.toString()??'')??0))),Icons.payments),_metric('Transaksi hari ini',todays.length.toString(),Icons.receipt),_metric('Menu',menus.length.toString(),Icons.restaurant_menu)]),const Text('Pesanan terbaru',style:TextStyle(fontWeight:FontWeight.bold)),...orders.reversed.take(25).map((o)=>ListTile(title:Text((o['ID_TRANSAKSI']??'-').toString()),subtitle:Text((o['NAMA_PELANGGAN']??'Pelanggan').toString()+' · '+(o['STATUS_PESANAN']??'-').toString()),trailing:Text(money(o['TOTAL']))) )]),
+      ListView(padding:const EdgeInsets.all(16),children:[Row(children:[const Expanded(child:Text('Kelola menu',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold))),FilledButton.icon(onPressed:()=>editMenu(),icon:const Icon(Icons.add),label:const Text('Tambah'))]),...menus.map((m)=>ListTile(title:Text((m['NAMA']??'-').toString()),subtitle:Text((m['SKU']??'').toString()+' · '+(m['KATEGORI']??'').toString()+' · '+(m['STATUS']??'').toString()),trailing:IconButton(onPressed:()=>editMenu(m),icon:const Icon(Icons.edit))))]),
+      ListView(padding:const EdgeInsets.all(16),children:[const Text('Kelola promo',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),const Text('Lihat dan aktifkan/nonaktifkan promo yang sudah dibuat.'),const SizedBox(height:12),FilledButton.icon(onPressed:promos,icon:const Icon(Icons.local_offer),label:const Text('Buka daftar promo'))]),
+      ListView(padding:const EdgeInsets.all(16),children:[const Text('Laporan penjualan',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),ListTile(title:const Text('Tanggal mulai'),subtitle:Text(key(from)),onTap:()async{final d=await showDatePicker(context:context,initialDate:from,firstDate:DateTime(2020),lastDate:DateTime(2100));if(d!=null)setState(()=>from=d);}),ListTile(title:const Text('Tanggal akhir'),subtitle:Text(key(to)),onTap:()async{final d=await showDatePicker(context:context,initialDate:to,firstDate:from,lastDate:DateTime(2100));if(d!=null)setState(()=>to=d);}),FilledButton(onPressed:runReport,child:const Text('Tampilkan laporan')),if(report.isNotEmpty)...[_metric('Omzet',money(report['revenue']),Icons.payments),_metric('Jumlah transaksi',(report['transactionCount']??0).toString(),Icons.receipt),_metric('Lunas',(report['paidCount']??0).toString(),Icons.check_circle),Text('Status: '+(report['statusCounts']??{}).toString())]]),
+      ListView(padding:const EdgeInsets.all(16),children:[const Text('Pengaturan operasional',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),const Text('Kapasitas, durasi slot, batas alarm, dan daftar petugas.'),FilledButton.icon(onPressed:settings,icon:const Icon(Icons.settings),label:const Text('Ubah pengaturan'))]),
+    ];
+    return Column(children:[if(loading)const LinearProgressIndicator(),if(error!=null)Text(error!),SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[_nav('Ringkasan',0),_nav('Menu',1),_nav('Promo',2),_nav('Laporan',3),_nav('Pengaturan',4)])),Expanded(child:IndexedStack(index:tab,children:pages))]);
+  }
+  Widget _nav(String t,int i)=>TextButton(onPressed:()=>setState(()=>tab=i),child:Text(t,style:TextStyle(fontWeight:tab==i?FontWeight.bold:FontWeight.normal)));
+  Widget _metric(String t,String v,IconData icon)=>SizedBox(width:160,height:105,child:Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Icon(icon),Text(v,style:const TextStyle(fontWeight:FontWeight.bold)),Text(t)]))));
+}
