@@ -1012,8 +1012,9 @@ function completeSurprisePickupForOrder_(orderId,when) {
   const rows=readObjects_(sh).filter(x=>String(x.ID_TRANSAKSI)===String(orderId));
   rows.forEach(p=>{
     if(String(p.STATUS||"").toUpperCase()==="SELESAI") return;
-    const hakSh=getDb_().getSheetByName("HAK_SURPRISE"), row=findRow_(hakSh,"ID_HAK",p.ID_HAK);
-    if(!row) throw new Error("Hak Surprise terkait tidak ditemukan; transaksi tidak dapat diselesaikan.");
+    let hakSh=getDb_().getSheetByName("HAK_SURPRISE"), row=findRow_(hakSh,"ID_HAK",p.ID_HAK);
+    if(!row){hakSh=getDb_().getSheetByName("HAK_PROMO");row=findRow_(hakSh,"ID_HAK",p.ID_HAK);}
+    if(!row) throw new Error("Hak promo terkait tidak ditemukan; transaksi tidak dapat diselesaikan.");
     const sisa=Number(getCellByHeader_(hakSh,row,"SISA_HAK"))||0, qty=Number(p.QTY_DIMINTA)||0;
     if(qty>sisa) throw new Error("Sisa hak tidak mencukupi untuk menyelesaikan pengambilan.");
     setCellByHeader_(hakSh,row,"QTY_TERPAKAI",(Number(getCellByHeader_(hakSh,row,"QTY_TERPAKAI"))||0)+qty);
