@@ -39,6 +39,15 @@ function doPost(e) {
       case "ownerSetPromoStatus":
         result = setPromoStatus(String(payload.id || ""), String(payload.status || ""), String(payload.ownerToken || ""));
         break;
+      case "ownerKeepPromo":
+        result = ownerKeepPromo(String(payload.ownerToken || ""), payload);
+        break;
+      case "findPromoRights":
+        result = findPromoRights(String(payload.phone || ""));
+        break;
+      case "claimPromoRights":
+        result = claimPromoRights(payload);
+        break;
       case "ownerCreateOnlineOrder":
         result = ownerCreateOnlineOrder(String(payload.ownerToken || ""), payload);
         break;
