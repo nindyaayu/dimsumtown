@@ -262,6 +262,37 @@ function getActiveCashierPromos_() {
     .map(p=>Object.assign({},p,{items:details.filter(d=>String(d.ID_PROMO)===String(p.ID_PROMO))}));
 }
 
+function updatePromo(payload,ownerToken) {
+  assertOwnerSession_(ownerToken);
+  payload=payload||{};
+  const id=String(payload.id||"").trim();
+  const name=String(payload.name||"").trim();
+  const code=String(payload.code||"").trim().toUpperCase().replace(/\s+/g,"");
+  const start=String(payload.start||"").trim();
+  const end=String(payload.end||"").trim();
+  const note=String(payload.note||"").trim();
+  if(!id||!name) throw new Error("ID dan nama promo wajib diisi.");
+  if(!/^[A-Z0-9_-]{3,24}$/.test(code)) throw new Error("Kode promo wajib 3-24 karakter (huruf, angka, - atau _).");
+  if(start&&end&&start>end) throw new Error("Tanggal akhir tidak boleh sebelum tanggal mulai.");
+  const sh=getDb_().getSheetByName("PROMO");
+  const row=findRow_(sh,"ID_PROMO",id);
+  if(!row) throw new Error("Promo tidak ditemukan.");
+  const rows=readObjects_(sh);
+  if(rows.some(p=>String(p.ID_PROMO)!==id&&String(p.KODE_PROMO||"").toUpperCase()===code)) throw new Error("Kode promo sudah digunakan promo lain.");
+  const type=String(getCellByHeader_(sh,row,"JENIS_PROMO")||"").toUpperCase();
+  const price=Number(payload.packagePrice||0);
+  if(type==="SURPRISE"&&(!Number.isFinite(price)||price<=0)) throw new Error("Harga paket Surprise wajib lebih dari nol.");
+  setCellByHeader_(sh,row,"NAMA_PROMO",name);
+  setCellByHeader_(sh,row,"KODE_PROMO",code);
+  setCellByHeader_(sh,row,"TANGGAL_MULAI",start);
+  setCellByHeader_(sh,row,"TANGGAL_SELESAI",end);
+  setCellByHeader_(sh,row,"KETERANGAN",note);
+  if(type==="SURPRISE") setCellByHeader_(sh,row,"HARGA_PAKET",price);
+  clearCashierMasterCache_();
+  log_("PROMO DIPERBARUI",id,code+" · "+name);
+  return true;
+}
+
 function setPromoStatus(id,status,ownerToken) {
   assertOwnerSession_(ownerToken);
   status=String(status||"").toUpperCase();
