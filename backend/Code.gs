@@ -489,7 +489,7 @@ function saveOrder(payload) {
     const tx = {
       ID_TRANSAKSI:id, WAKTU:new Date(), JENIS:orderType,
       PLATFORM:String(payload.platform||""), KODE_PESANAN:id, NAMA_PELANGGAN:String(payload.customer),
-      NO_TELEPON:orderType==="ONLINE"?String(payload.customerPhone||""):"",
+      NO_TELEPON:orderType==="ONLINE"?normalizePhoneForStorage_(payload.customerPhone):"",
       ALAMAT:orderType==="ONLINE"?String(payload.customerAddress||""):"",
       SUBTOTAL:subtotal, DISKON:0, TOTAL:subtotal, METODE_BAYAR:paymentMethod,
       STATUS_BAYAR:payStatus, STATUS_PESANAN:orderStatus, CATATAN:String(payload.note||""),
@@ -929,14 +929,15 @@ function saveMenuItem(payload,ownerToken) {
 
 // ===== PAKET SURPRISE: jadwal H-1, pesanan terjadwal, hak berkurang saat SELESAI =====
 function findSurpriseRights(phone) {
-  const q=String(phone||"").replace(/\D/g,"");
+  const q=normalizePhoneKey_(phone);
   if(q.length<8) throw new Error("Masukkan nomor WhatsApp yang valid.");
   const rows=readObjects_(getDb_().getSheetByName("HAK_SURPRISE"));
-  return rows.filter(x=>normalizePhoneKey_(x.NO_TELEPON)===q || normalizePhoneKey_(x.WHATSAPP||x.NO_TELEPON).endsWith(q) || q.endsWith(normalizePhoneKey_(x.WHATSAPP||x.NO_TELEPON)))
-    .filter(x=>Number(x.SISA_HAK||0)>0 && String(x.STATUS||"AKTIF").toUpperCase()==="AKTIF")
-    .map(x=>({idHak:x.ID_HAK,nama:x.NAMA_PELANGGAN,phone:x.WHATSAPP||x.NO_TELEPON,sku:x.SKU,namaMenu:x.NAMA_MENU||x.NAMA_PRODUK,sisa:Number(x.SISA_HAK),namaPromo:x.NAMA_PROMO||x.NAMA_PAKET||"Paket Surprise"}));
-}
-function scheduleSurprisePickup(payload) {
+  return rows.filter(x=>{
+    const p=normalizePhoneKey_(x.NO_TELEPON);
+    return p===q || p.endsWith(q) || q.endsWith(p);
+  }).filter(x=>Number(x.SISA_HAK||0)>0 && String(x.STATUS||"AKTIF").toUpperCase()==="AKTIF")
+    .map(x=>({idHak:x.ID_HAK,nama:x.NAMA_PELANGGAN,phone:x.NO_TELEPON,sku:x.SKU,namaMenu:x.NAMA_MENU||x.NAMA_PRODUK,sisa:Number(x.SISA_HAK),namaPromo:x.NAMA_PROMO||x.NAMA_PAKET||"Paket Surprise"}));
+}function scheduleSurprisePickup(payload) {
   const lock=LockService.getScriptLock(); lock.waitLock(20000);
   try {
     if(!payload) throw new Error("Data pengambilan belum lengkap.");
