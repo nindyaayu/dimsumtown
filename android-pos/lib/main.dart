@@ -13,7 +13,7 @@ void main() => runApp(const DimsumtownApp());
 String formatRupiah(dynamic value) {
   final n = (num.tryParse(value?.toString() ?? '') ?? 0).round();
   final digits = n.abs().toString();
-  final formatted = digits.replaceAllMapped(RegExp(r'\\B(?=(\\d{3})+(?!\\d))'), (_) => '.');
+  final formatted = digits.replaceAllMapped(RegExp(r'\B(?=(\d{3})+(?!\d))'), (_) => '.');
   return 'Rp ${n < 0 ? '-' : ''}$formatted';
 }
 
