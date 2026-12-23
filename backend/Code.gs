@@ -579,6 +579,7 @@ function saveCashierOrder(payload) {
         const method=String(payload.method||"Tunai");
         const received=method.toLowerCase()==="tunai"?Number(payload.amountReceived):price;
         if(!Number.isFinite(received)||received<price) throw new Error("Uang diterima kurang dari harga Paket Surprise.");
+        lock.waitLock(20000); lockAcquired = true;
         const now=new Date(), id=nextOrderId_(), change=Math.max(0,received-price);
         const customer=String(payload.customer||"Pelanggan Surprise").trim().toUpperCase();
         const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"OFFLINE",PLATFORM:"KASIR",KODE_PESANAN:id,NAMA_PELANGGAN:customer,NO_TELEPON:phone,SUBTOTAL:price,DISKON:0,TOTAL:price,METODE_BAYAR:method,STATUS_BAYAR:"SUDAH DIBAYAR",STATUS_PESANAN:"DISIMPAN",CATATAN:"PEMBELIAN PAKET SURPRISE · HAK DISIMPAN",DIBUAT_OLEH:String(payload.createdBy).trim(),MODE_PENGERJAAN:"KEEP_SURPRISE",UANG_DITERIMA:received,KEMBALIAN:change,KODE_PROMO:promo.KODE_PROMO||"",NAMA_PROMO:promo.NAMA_PROMO||""};
@@ -624,6 +625,7 @@ function saveCashierOrder(payload) {
     const method=String(payload.method||"Tunai");
     const received=method.toLowerCase()==="tunai"?Number(payload.amountReceived):total;
     if(!Number.isFinite(received)||received<total) throw new Error("Uang diterima kurang dari total transaksi.");
+    lock.waitLock(20000); lockAcquired = true;
     const change=Math.max(0,received-total),id=nextOrderId_(),now=new Date();
     const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"OFFLINE",PLATFORM:"KASIR",KODE_PESANAN:id,NAMA_PELANGGAN:String(payload.customer||"Pelanggan Offline"),SUBTOTAL:total,DISKON:0,TOTAL:total,METODE_BAYAR:method,STATUS_BAYAR:"SUDAH DIBAYAR",STATUS_PESANAN:"BARU",CATATAN:String(payload.note||""),DIBUAT_OLEH:String(payload.createdBy).trim(),TANGGAL_AMBIL:"",WAKTU_AMBIL:"",MODE_PENGERJAAN:"ANTREAN",UANG_DITERIMA:received,KEMBALIAN:change,BUKTI_BAYAR:"",KODE_PROMO:promo?promo.KODE_PROMO:"",NAMA_PROMO:promo?promo.NAMA_PROMO:""};
     const txHeaders=txSh.getRange(1,1,1,txSh.getLastColumn()).getValues()[0].map(String);
