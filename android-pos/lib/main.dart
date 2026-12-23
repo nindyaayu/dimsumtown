@@ -560,7 +560,7 @@ class _PosHomeState extends State<PosHome> {
           IconButton(onPressed: _refresh, icon: const Icon(Icons.refresh), tooltip: 'Muat ulang'),
           if (isOwner)
             IconButton(
-              onPressed: () => setState(() { ownerToken = null; if (selectedTab == 3) selectedTab = 0; }),
+              onPressed: () => setState(() { ownerToken = null; if (selectedTab == 4) selectedTab = 0; }),
               icon: const Icon(Icons.logout),
               tooltip: 'Keluar Owner',
             )
@@ -574,8 +574,10 @@ class _PosHomeState extends State<PosHome> {
           ? OrdersPage(api: api)
           : selectedTab == 2
               ? SurprisePickupPage(api: api, staff: selectedStaff)
-              : selectedTab == 3 && isOwner
-                  ? OwnerDashboardPage(api: api, ownerToken: ownerToken!)
+              : selectedTab == 3
+                  ? PromoRightsPage(api: api, staff: selectedStaff)
+                  : selectedTab == 4 && isOwner
+                      ? OwnerDashboardPage(api: api, ownerToken: ownerToken!)
           : loading && products.isEmpty
               ? const Center(child: CircularProgressIndicator())
               : error != null && products.isEmpty
@@ -587,7 +589,8 @@ class _PosHomeState extends State<PosHome> {
         destinations: [
           const NavigationDestination(icon: Icon(Icons.point_of_sale_outlined), selectedIcon: Icon(Icons.point_of_sale), label: 'Kasir'),
           const NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Pesanan'),
-          const NavigationDestination(icon: Icon(Icons.card_giftcard_outlined), selectedIcon: Icon(Icons.card_giftcard), label: 'Pengambilan'),
+          const NavigationDestination(icon: Icon(Icons.card_giftcard_outlined), selectedIcon: Icon(Icons.card_giftcard), label: 'Surprise'),
+          const NavigationDestination(icon: Icon(Icons.search_outlined), selectedIcon: Icon(Icons.search), label: 'Cari Hak'),
           if (isOwner)
             const NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard), label: 'Owner'),
         ],
@@ -621,7 +624,7 @@ class _PosHomeState extends State<PosHome> {
       final token = result['token']?.toString() ?? '';
       if (token.isEmpty) throw Exception('Sesi Owner tidak diterima server.');
       if (!mounted) return;
-      setState(() { ownerToken = token; selectedTab = 3; });
+      setState(() { ownerToken = token; selectedTab = 4; });
       _message('Login Owner berhasil.');
     } catch (e) {
       _message(e.toString().replaceFirst('Exception: ', ''));
@@ -1310,6 +1313,34 @@ class _SettingsPageState extends State<SettingsPage> {
   );
 }
 
+
+class PromoRightsPage extends StatefulWidget {
+  final PosApi api; final String staff;
+  const PromoRightsPage({super.key, required this.api, required this.staff});
+  @override State<PromoRightsPage> createState() => _PromoRightsPageState();
+}
+class _PromoRightsPageState extends State<PromoRightsPage> {
+  final phone=TextEditingController(); List<Map<String,dynamic>> rights=[]; bool loading=false; String? error;
+  @override void dispose(){phone.dispose();super.dispose();}
+  Future<void> search() async {
+    if(phone.text.replaceAll(RegExp(r'\\D'),'').length<8){setState(()=>error='Masukkan nomor minimal 8 angka.');return;}
+    setState(()=>{loading=true,error=null,rights=[]});
+    try{final r=await widget.api.call('findPromoRights',{'phone':phone.text.trim()});final list=(r['value'] as List? ?? []);if(!mounted)return;setState(()=>rights=list.whereType<Map>().map((x)=>Map<String,dynamic>.from(x)).toList());if(rights.isEmpty)setState(()=>error='Tidak ada hak promo aktif untuk nomor ini.');}
+    catch(e){if(mounted)setState(()=>error=e.toString().replaceFirst('Exception: ',''));}finally{if(mounted)setState(()=>loading=false);}
+  }
+  Future<void> claim(Map<String,dynamic> g) async {
+    final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Klaim hak promo'),content:Text('Pelanggan: '+(g['nama']??'').toString()+'\\nPromo: '+(g['namaPromo']??'').toString()+'\\nSeluruh sisa hak promo akan dibuat menjadi pesanan.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Klaim'))]));
+    if(ok!=true)return;setState(()=>loading=true);
+    try{final r=await widget.api.call('claimPromoRights',{'idPembelian':g['idPembelian'],'staff':widget.staff});if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Klaim berhasil. Pesanan: '+(r['id']??'').toString())));await search();}
+    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString().replaceFirst('Exception: ',''))));}finally{if(mounted)setState(()=>loading=false);}
+  }
+  @override Widget build(BuildContext context)=>Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+    const Text('Cari Hak Promo',style:TextStyle(fontSize:22,fontWeight:FontWeight.w800)),const Text('Cari hak promo KEEP menggunakan nomor WhatsApp pelanggan.'),const SizedBox(height:12),
+    Row(children:[Expanded(child:TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'Nomor telepon / WhatsApp',hintText:'08xxxxxxxxxx'),onSubmitted:(_)=>search())),const SizedBox(width:8),FilledButton(onPressed:loading?null:search,child:const Text('Cari'))]),
+    if(loading)const LinearProgressIndicator(),if(error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(error!,style:const TextStyle(color:Colors.deepOrange))),
+    Expanded(child:ListView(children:rights.map((g)=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text((g['namaPromo']??'Promo').toString(),style:const TextStyle(fontWeight:FontWeight.bold)),Text((g['nama']??'').toString()+' · '+(g['phone']??'').toString()),...(g['items'] as List? ?? []).whereType<Map>().map((it)=>ListTile(dense:true,title:Text((it['namaMenu']??'-').toString()),subtitle:Text('Awal '+(it['qtyAwal']??0).toString()+' · Terpakai '+(it['terpakai']??0).toString()),trailing:Text('Sisa '+(it['sisa']??0).toString()))),Align(alignment:Alignment.centerRight,child:FilledButton(onPressed:loading?null:()=>claim(g),child:const Text('Klaim hak promo')))])))).toList()))
+  ]));
+}
 
 class SurprisePickupPage extends StatefulWidget {
   final PosApi api;
