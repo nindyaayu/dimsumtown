@@ -622,6 +622,7 @@ function ownerKeepPromo(token,payload) {
     const detailSh=ss.getSheetByName("DETAIL_TRANSAKSI"), dh=detailSh.getRange(1,1,1,detailSh.getLastColumn()).getValues()[0].map(String);
     const dr=items.map((it,i)=>{const o={ID_DETAIL:id+"-"+(i+1),ID_TRANSAKSI:id,SKU:it.sku,NAMA_PRODUK:it.name,HARGA:it.price,QTY:it.qty,CATATAN:"KEEP PROMO "+promo.KODE_PROMO,TOTAL_BARIS:it.line};return dh.map(h=>o[h]!==undefined?o[h]:"");});
     if(dr.length)detailSh.getRange(detailSh.getLastRow()+1,1,dr.length,dh.length).setValues(dr);
+    let hakPromoSh=ss.getSheetByName("HAK_PROMO");if(!hakPromoSh){hakPromoSh=ss.insertSheet("HAK_PROMO");hakPromoSh.getRange(1,1,1,SHEETS.HAK_PROMO.length).setValues([SHEETS.HAK_PROMO]);hakPromoSh.setFrozenRows(1);}
     appendObjectsBatch_("HAK_PROMO",items.map(it=>({ID_HAK:"HP-"+Utilities.getUuid().replace(/-/g,"").slice(0,10).toUpperCase(),ID_PEMBELIAN:id,ID_PROMO:promo.ID_PROMO,KODE_PROMO:promo.KODE_PROMO,NAMA_PROMO:promo.NAMA_PROMO,NAMA_PELANGGAN:customer,NO_TELEPON:phone,SKU:it.sku,NAMA_MENU:it.name,HARGA_SATUAN:it.price,QTY_AWAL:it.qty,QTY_TERPAKAI:0,SISA_HAK:it.qty,STATUS:"AKTIF",DIBUAT_PADA:now,ID_PENGAMBILAN:""})));
     appendObject_("PEMBAYARAN",{ID_PEMBAYARAN:"BYR-"+Utilities.getUuid().slice(0,8),ID_TRANSAKSI:id,WAKTU:now,METODE:method,NOMINAL:total,STATUS:"SUDAH DIBAYAR",UANG_DITERIMA:received,KEMBALIAN:change});
     log_("KEEP PROMO DIBUAT",id,customer+" · "+phone+" · "+promo.KODE_PROMO);
