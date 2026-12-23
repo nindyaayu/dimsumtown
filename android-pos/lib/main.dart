@@ -335,7 +335,7 @@ class _PosHomeState extends State<PosHome> {
       )),
     );
     if (ok != true) return;
-    if (isSurprisePromo && (customer.text.trim().isEmpty || phone.text.replaceAll(RegExp(r'\\D'), '').length < 8)) {
+    if (isSurprisePromo && (customer.text.trim().isEmpty || phone.text.replaceAll(RegExp(r'\D'), '').length < 8)) {
       _message('Nama pelanggan dan nomor WhatsApp wajib diisi untuk Paket Surprise.');
       return;
     }
