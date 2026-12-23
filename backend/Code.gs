@@ -1,4 +1,4 @@
-function normalizePhoneKey_(value) {
+function normalizePhoneForStorage_(value) {\n  const digits=String(value||\"\").replace(/\\D/g,\"\");\n  if(digits.startsWith(\"62\")) return \"0\"+digits.slice(2);\n  if(digits.startsWith(\"8\")) return \"0\"+digits;\n  return digits;\n}\nfunction normalizePhoneKey_(value) {
   let digits=String(value||"").replace(/\\D/g,"");
   if(digits.startsWith("0")) digits="62"+digits.slice(1);
   else if(digits.startsWith("8")) digits="62"+digits;
@@ -439,7 +439,7 @@ function saveOrder(payload) {
       const promoDetails = readObjects_(ss.getSheetByName("DETAIL_PROMO")).filter(x => String(x.ID_PROMO) === String(promo.ID_PROMO));
       if (!promoDetails.length) throw new Error("Detail promo belum tersedia.");
       if (String(promo.JENIS_PROMO).toUpperCase() === "SURPRISE") {
-        const phone = String(payload.customerPhone || "").replace(/\D/g, "");
+        const phone = normalizePhoneForStorage_(payload.customerPhone);
         if (phone.length < 9) throw new Error("Nomor WhatsApp wajib diisi untuk membeli Paket Surprise.");
         const price = Number(promo.HARGA_PAKET || 0);
         if (!Number.isFinite(price) || price <= 0) throw new Error("Harga Paket Surprise tidak valid.");
@@ -523,7 +523,7 @@ function saveCashierOrder(payload) {
       sourceItems=readObjects_(ss.getSheetByName("DETAIL_PROMO")).filter(d=>String(d.ID_PROMO)===String(promo.ID_PROMO));
       if(!sourceItems.length) throw new Error("Isi promo tidak ditemukan.");
       if(String(promo.JENIS_PROMO).toUpperCase()==="SURPRISE") {
-        const phone=String(payload.phone||"").replace(/\D/g,"");
+        const phone=normalizePhoneForStorage_(payload.phone);
         if(phone.length<8) throw new Error("Nomor WhatsApp wajib diisi untuk pembelian Paket Surprise.");
         const price=Number(promo.HARGA_PAKET||0);
         if(!Number.isFinite(price)||price<=0) throw new Error("Harga Paket Surprise tidak valid.");
@@ -636,10 +636,10 @@ function ownerKeepPromo(token,payload) {
   } finally {lock.releaseLock();}
 }
 function findPromoRights(phone) {
-  const q=String(phone||"").replace(/\D/g,"");
+  const q=normalizePhoneKey_(phone);
   if(q.length<8) throw new Error("Masukkan nomor telepon/WhatsApp yang valid.");
   const rows=readObjects_(getDb_().getSheetByName("HAK_PROMO"));
-  const matches=rows.filter(x=>{const p=String(x.NO_TELEPON||"").replace(/\D/g,"");return p.endsWith(q)||q.endsWith(p);})
+  const matches=rows.filter(x=>{const p=normalizePhoneKey_(x.NO_TELEPON);return p===q||p.endsWith(q)||q.endsWith(p);})
     .filter(x=>Number(x.SISA_HAK||0)>0 && String(x.STATUS||"").toUpperCase()==="AKTIF");
   const groups={};
   matches.forEach(x=>{const id=String(x.ID_PEMBELIAN);if(!groups[id])groups[id]={idPembelian:id,nama:x.NAMA_PELANGGAN,phone:x.NO_TELEPON,namaPromo:x.NAMA_PROMO,kodePromo:x.KODE_PROMO,items:[]};groups[id].items.push({idHak:x.ID_HAK,sku:x.SKU,namaMenu:x.NAMA_MENU,qtyAwal:Number(x.QTY_AWAL)||0,terpakai:Number(x.QTY_TERPAKAI)||0,sisa:Number(x.SISA_HAK)||0});});
@@ -926,7 +926,7 @@ function findSurpriseRights(phone) {
   const q=String(phone||"").replace(/\D/g,"");
   if(q.length<8) throw new Error("Masukkan nomor WhatsApp yang valid.");
   const rows=readObjects_(getDb_().getSheetByName("HAK_SURPRISE"));
-  return rows.filter(x=>String(x.WHATSAPP||x.NO_TELEPON||"").replace(/\D/g,"").endsWith(q) || q.endsWith(String(x.WHATSAPP||x.NO_TELEPON||"").replace(/\D/g,"")))
+  return rows.filter(x=>normalizePhoneKey_(x.WHATSAPP||x.NO_TELEPON)===q || normalizePhoneKey_(x.WHATSAPP||x.NO_TELEPON).endsWith(q) || q.endsWith(normalizePhoneKey_(x.WHATSAPP||x.NO_TELEPON)))
     .filter(x=>Number(x.SISA_HAK||0)>0 && String(x.STATUS||"AKTIF").toUpperCase()==="AKTIF")
     .map(x=>({idHak:x.ID_HAK,nama:x.NAMA_PELANGGAN,phone:x.WHATSAPP||x.NO_TELEPON,sku:x.SKU,namaMenu:x.NAMA_MENU||x.NAMA_PRODUK,sisa:Number(x.SISA_HAK),namaPromo:x.NAMA_PROMO||x.NAMA_PAKET||"Paket Surprise"}));
 }
