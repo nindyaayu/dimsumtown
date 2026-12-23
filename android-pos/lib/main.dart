@@ -1488,6 +1488,164 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
     if(ok!=true)return;
     try{await widget.api.call('ownerSaveMenu',{'ownerToken':widget.ownerToken,'sku':m?['SKU']??'','name':n.text,'price':num.tryParse(p.text.replaceAll('.',''))??-1,'category':c.text,'status':st});await load();}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
   }
+  Future<void> createPromo() async {
+    final name = TextEditingController();
+    final code = TextEditingController();
+    final start = TextEditingController();
+    final end = TextEditingController();
+    final note = TextEditingController();
+    final packagePrice = TextEditingController();
+    String type = 'LANGSUNG';
+    String? sku;
+    String role = 'BELI';
+    String offer = 'HARGA_NORMAL';
+    final qty = TextEditingController(text: '1');
+    final promoPrice = TextEditingController();
+    final items = <Map<String, dynamic>>[];
+    List<Map> menu = [];
+    try {
+      final data = await widget.api.call('ownerGetPromoData', {'ownerToken': widget.ownerToken});
+      menu = (data['menu'] as List? ?? []).whereType<Map>().toList();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      return;
+    }
+    if (menu.isNotEmpty) sku = menu.first['SKU']?.toString();
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, refresh) => AlertDialog(
+          title: const Text('Tambah promo'),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  TextField(controller: name, decoration: const InputDecoration(labelText: 'Nama promo *')),
+                  TextField(controller: code, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Kode promo *')),
+                  DropdownButtonFormField<String>(
+                    value: type,
+                    decoration: const InputDecoration(labelText: 'Jenis promo'),
+                    items: const [
+                      DropdownMenuItem(value: 'LANGSUNG', child: Text('Promo langsung')),
+                      DropdownMenuItem(value: 'SURPRISE', child: Text('Paket Surprise')),
+                    ],
+                    onChanged: (v) => refresh(() => type = v ?? 'LANGSUNG'),
+                  ),
+                  if (type == 'SURPRISE')
+                    TextField(controller: packagePrice, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Harga paket Surprise')),
+                  TextField(controller: start, decoration: const InputDecoration(labelText: 'Tanggal mulai (YYYY-MM-DD)')),
+                  TextField(controller: end, decoration: const InputDecoration(labelText: 'Tanggal selesai (YYYY-MM-DD)')),
+                  TextField(controller: note, decoration: const InputDecoration(labelText: 'Keterangan')),
+                  const Divider(height: 24),
+                  const Align(alignment: Alignment.centerLeft, child: Text('Isi promo', style: TextStyle(fontWeight: FontWeight.bold))),
+                  DropdownButtonFormField<String>(
+                    value: sku,
+                    isExpanded: true,
+                    decoration: const InputDecoration(labelText: 'Pilih menu'),
+                    items: menu.map((m) => DropdownMenuItem(
+                      value: m['SKU'].toString(),
+                      child: Text('${m['NAMA']} · Rp ${m['HARGA']}'),
+                    )).toList(),
+                    onChanged: (v) => refresh(() => sku = v),
+                  ),
+                  Row(children: [
+                    Expanded(child: TextField(controller: qty, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Jumlah'))),
+                    const SizedBox(width: 8),
+                    Expanded(child: DropdownButtonFormField<String>(
+                      value: role,
+                      decoration: const InputDecoration(labelText: 'Peran'),
+                      items: const [DropdownMenuItem(value: 'BELI', child: Text('Dibeli')), DropdownMenuItem(value: 'BONUS', child: Text('Bonus'))],
+                      onChanged: (v) => refresh(() => role = v ?? 'BELI'),
+                    )),
+                  ]),
+                  if (type == 'LANGSUNG' && role == 'BELI') ...[
+                    DropdownButtonFormField<String>(
+                      value: offer,
+                      decoration: const InputDecoration(labelText: 'Harga'),
+                      items: const [
+                        DropdownMenuItem(value: 'HARGA_NORMAL', child: Text('Harga normal')),
+                        DropdownMenuItem(value: 'HARGA_KHUSUS', child: Text('Harga promo khusus')),
+                      ],
+                      onChanged: (v) => refresh(() => offer = v ?? 'HARGA_NORMAL'),
+                    ),
+                    if (offer == 'HARGA_KHUSUS')
+                      TextField(controller: promoPrice, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Harga promo per menu')),
+                  ],
+                  Align(
+                    alignment: Alignment.centerRight,
+                    child: TextButton.icon(
+                      onPressed: sku == null ? null : () {
+                        final q = int.tryParse(qty.text) ?? 0;
+                        if (q < 1) return;
+                        final selected = menu.firstWhere((m) => m['SKU'].toString() == sku);
+                        items.add({
+                          'sku': sku, 'qty': q,
+                          'role': type == 'SURPRISE' ? 'HAK' : role,
+                          'offer': type == 'SURPRISE' ? 'HARGA_NORMAL' : offer,
+                          'promoPrice': num.tryParse(promoPrice.text.replaceAll('.', '')) ?? 0,
+                        });
+                        refresh(() {});
+                      },
+                      icon: const Icon(Icons.add),
+                      label: const Text('Tambahkan menu'),
+                    ),
+                  ),
+                  ...items.asMap().entries.map((entry) {
+                    final it = entry.value;
+                    final m = menu.firstWhere((x) => x['SKU'].toString() == it['sku']);
+                    return ListTile(
+                      dense: true,
+                      title: Text(m['NAMA'].toString()),
+                      subtitle: Text('Jumlah ${it['qty']} · ${it['role']}'),
+                      trailing: IconButton(
+                        icon: const Icon(Icons.delete_outline),
+                        onPressed: () => refresh(() => items.removeAt(entry.key)),
+                      ),
+                    );
+                  }),
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Batal')),
+            FilledButton(
+              onPressed: () => Navigator.pop(dialogContext, true),
+              child: const Text('Simpan promo'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    if (items.isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Tambahkan minimal satu menu ke promo.')));
+      return;
+    }
+    try {
+      await widget.api.call('ownerSavePromo', {
+        'ownerToken': widget.ownerToken,
+        'name': name.text.trim(),
+        'code': code.text.trim().toUpperCase(),
+        'type': type,
+        'packagePrice': num.tryParse(packagePrice.text.replaceAll('.', '')) ?? 0,
+        'start': start.text.trim(),
+        'end': end.text.trim(),
+        'note': note.text.trim(),
+        'items': items,
+      });
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Promo berhasil dibuat.')));
+        await load();
+        promos();
+      }
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
   Future<void> promos()async{try{final r=await widget.api.call('ownerGetPromoData',{'ownerToken':widget.ownerToken});final ps=(r['promos'] as List? ?? []).whereType<Map>().toList();if(!mounted)return;await showDialog<void>(context:context,builder:(x)=>AlertDialog(title:const Text('Promo terdaftar'),content:SizedBox(width:480,child:ps.isEmpty?const Text('Belum ada promo'):ListView(shrinkWrap:true,children:ps.map((p)=>ListTile(title:Text((p['NAMA_PROMO']??'-').toString()),subtitle:Text((p['KODE_PROMO']??'').toString()+' · '+(p['STATUS']??'').toString()),trailing:Switch(value:(p['STATUS']??'').toString().toUpperCase()=='AKTIF',onChanged:(v)async{await widget.api.call('ownerSetPromoStatus',{'ownerToken':widget.ownerToken,'id':p['ID_PROMO'],'status':v?'AKTIF':'NONAKTIF'});if(x.mounted)Navigator.pop(x);promos();}))).toList())),actions:[TextButton(onPressed:()=>Navigator.pop(x),child:const Text('Tutup'))]));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}
   Future<void> runReport()async{try{final r=await widget.api.call('ownerGetReport',{'ownerToken':widget.ownerToken,'start':key(from),'end':key(to)});if(mounted)setState(()=>report=r);}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}
   Future<void> settings()async{
@@ -1503,7 +1661,7 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
     final pages=<Widget>[
       ListView(padding:const EdgeInsets.all(16),children:[Text('Dashboard Owner',style:Theme.of(context).textTheme.headlineSmall),Wrap(spacing:8,children:[_metric('Omzet hari ini',money(todays.fold<num>(0,(v,o)=>v+(num.tryParse(o['TOTAL']?.toString()??'')??0))),Icons.payments),_metric('Transaksi hari ini',todays.length.toString(),Icons.receipt),_metric('Menu',menus.length.toString(),Icons.restaurant_menu)]),const Text('Pesanan terbaru',style:TextStyle(fontWeight:FontWeight.bold)),...orders.reversed.take(25).map((o)=>ListTile(title:Text((o['ID_TRANSAKSI']??'-').toString()),subtitle:Text((o['NAMA_PELANGGAN']??'Pelanggan').toString()+' · '+(o['STATUS_PESANAN']??'-').toString()),trailing:Text(money(o['TOTAL']))) )]),
       ListView(padding:const EdgeInsets.all(16),children:[Row(children:[const Expanded(child:Text('Kelola menu',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold))),FilledButton.icon(onPressed:()=>editMenu(),icon:const Icon(Icons.add),label:const Text('Tambah'))]),...menus.map((m)=>ListTile(title:Text((m['NAMA']??'-').toString()),subtitle:Text((m['SKU']??'').toString()+' · '+(m['KATEGORI']??'').toString()+' · '+(m['STATUS']??'').toString()),trailing:IconButton(onPressed:()=>editMenu(m),icon:const Icon(Icons.edit))))]),
-      ListView(padding:const EdgeInsets.all(16),children:[const Text('Kelola promo',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),const Text('Lihat dan aktifkan/nonaktifkan promo yang sudah dibuat.'),const SizedBox(height:12),FilledButton.icon(onPressed:promos,icon:const Icon(Icons.local_offer),label:const Text('Buka daftar promo'))]),
+      ListView(padding:const EdgeInsets.all(16),children:[const Text('Kelola promo',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),const Text('Buat promo seperti paket menu, atur periode, lalu aktifkan atau nonaktifkan kapan saja.'),const SizedBox(height:12),FilledButton.icon(onPressed:createPromo,icon:const Icon(Icons.add),label:const Text('Tambah promo')),const SizedBox(height:8),OutlinedButton.icon(onPressed:promos,icon:const Icon(Icons.local_offer_outlined),label:const Text('Daftar promo & status'))]),
       ListView(padding:const EdgeInsets.all(16),children:[const Text('Laporan penjualan',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),ListTile(title:const Text('Tanggal mulai'),subtitle:Text(key(from)),onTap:()async{final d=await showDatePicker(context:context,initialDate:from,firstDate:DateTime(2020),lastDate:DateTime(2100));if(d!=null)setState(()=>from=d);}),ListTile(title:const Text('Tanggal akhir'),subtitle:Text(key(to)),onTap:()async{final d=await showDatePicker(context:context,initialDate:to,firstDate:from,lastDate:DateTime(2100));if(d!=null)setState(()=>to=d);}),FilledButton(onPressed:runReport,child:const Text('Tampilkan laporan')),if(report.isNotEmpty)...[_metric('Omzet',money(report['revenue']),Icons.payments),_metric('Jumlah transaksi',(report['transactionCount']??0).toString(),Icons.receipt),_metric('Lunas',(report['paidCount']??0).toString(),Icons.check_circle),Text('Status: '+(report['statusCounts']??{}).toString())]]),
       ListView(padding:const EdgeInsets.all(16),children:[const Text('Pengaturan operasional',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),const Text('Kapasitas, durasi slot, batas alarm, dan daftar petugas.'),FilledButton.icon(onPressed:settings,icon:const Icon(Icons.settings),label:const Text('Ubah pengaturan'))]),
     ];
