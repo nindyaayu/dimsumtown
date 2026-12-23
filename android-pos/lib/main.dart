@@ -827,6 +827,26 @@ class OrdersPage extends StatefulWidget {
 }
 
 class _OrdersPageState extends State<OrdersPage> {
+  void _showTopNotice(String message, {bool isError = false}) {
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.hideCurrentMaterialBanner();
+    messenger.showMaterialBanner(MaterialBanner(
+      backgroundColor: isError ? const Color(0xFF8B2E24) : const Color(0xFF3B302C),
+      content: Text(message, style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w600)),
+      leading: Icon(isError ? Icons.error_outline : Icons.check_circle_outline, color: Colors.white),
+      actions: [
+        TextButton(
+          onPressed: messenger.hideCurrentMaterialBanner,
+          child: const Text('TUTUP', style: TextStyle(color: Colors.white)),
+        ),
+      ],
+    ));
+    Future.delayed(const Duration(seconds: 4), () {
+      if (mounted) messenger.hideCurrentMaterialBanner();
+    });
+  }
+
   final PrinterService printer = PrinterService();
   List<Map<String, dynamic>> orders = [];
   bool loading = false;
@@ -903,9 +923,7 @@ class _OrdersPageState extends State<OrdersPage> {
       await widget.api.call('updateOrderStatus', {'id': id, 'status': status});
       if (!mounted) return;
       setState(() => updatingIds.remove(id));
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Status $id menjadi $status.')),
-      );
+      _showTopNotice('Status $id menjadi $status.');
       // Refresh in background; do not block the visible status change.
       _load(silent: true);
     } catch (e) {
@@ -915,9 +933,7 @@ class _OrdersPageState extends State<OrdersPage> {
         if (i >= 0) orders[i]['STATUS_PESANAN'] = oldStatus;
         updatingIds.remove(id);
       });
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text('Status gagal diubah: ${e.toString().replaceFirst('Exception: ', '')}')),
-      );
+      _showTopNotice('Status gagal diubah: ${e.toString().replaceFirst('Exception: ', '')}', isError: true);
     }
   }
 
