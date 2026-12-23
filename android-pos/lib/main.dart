@@ -49,7 +49,9 @@ class _PosHomeState extends State<PosHome> {
   int selectedTab = 0;
   Timer? _orderAlarmTimer;
   final Set<String> _knownNewOrderIds = {};
+  final Set<String> _warnedOverdue = {};
   bool _firstAlarmSnapshot = true;
+  bool _alarmCheckRunning = false;
   String? ownerToken;
   bool get isOwner => ownerToken != null && ownerToken!.isNotEmpty;
 
@@ -72,6 +74,8 @@ class _PosHomeState extends State<PosHome> {
   }
 
   Future<void> _checkNewOrders() async {
+    if (_alarmCheckRunning) return;
+    _alarmCheckRunning = true;
     try {
       final data = await api.call('getCashierOrders');
       final rows = (data['orders'] as List? ?? [])
@@ -88,22 +92,39 @@ class _PosHomeState extends State<PosHome> {
           _knownNewOrderIds.add(order['ID_TRANSAKSI'].toString());
         }
       }
-      if (_firstAlarmSnapshot) {
-        _firstAlarmSnapshot = false;
-        return;
+      final suppressInitialNewOrderAlert = _firstAlarmSnapshot;
+      _firstAlarmSnapshot = false;
+      final now = DateTime.now();
+      final cfg = data['config'] is Map ? Map<String, dynamic>.from(data['config']) : <String, dynamic>{};
+      final overdue = <String>[];
+      for (final order in rows) {
+        final id = (order['ID_TRANSAKSI'] ?? '').toString();
+        final status = (order['STATUS_PESANAN'] ?? 'BARU').toString().toUpperCase();
+        final stamp = DateTime.tryParse((status == 'BARU' ? order['WAKTU'] : status == 'DIPROSES' ? order['WAKTU_MULAI_PROSES'] : status == 'SIAP DIAMBIL' ? order['WAKTU_SIAP_DIAMBIL'] : '').toString());
+        final limit = status == 'BARU' ? (int.tryParse('${cfg['alertBaruMinutes'] ?? 10}') ?? 10) : status == 'DIPROSES' ? (int.tryParse('${cfg['alertProsesMinutes'] ?? 30}') ?? 30) : status == 'SIAP DIAMBIL' ? (int.tryParse('${cfg['alertSiapMinutes'] ?? 15}') ?? 15) : 0;
+        if (id.isEmpty || stamp == null || limit == 0) continue;
+        final elapsed = now.difference(stamp).inMinutes;
+        final key = '$id|$status';
+        if (elapsed >= limit && !_warnedOverdue.contains(key)) {
+          _warnedOverdue.add(key);
+          overdue.add('$id ($status ${elapsed} menit)');
+        }
       }
-      if (fresh.isNotEmpty && mounted) {
+      if (_warnedOverdue.length > 500) _warnedOverdue.clear();
+      if (((!suppressInitialNewOrderAlert && fresh.isNotEmpty) || overdue.isNotEmpty) && mounted) {
         SystemSound.play(SystemSoundType.alert);
+        final message = [
+          if (!suppressInitialNewOrderAlert && fresh.isNotEmpty) '${fresh.length} pesanan baru masuk',
+          if (overdue.isNotEmpty) 'Melewati batas: ${overdue.join(', ')}',
+        ].join(' · ');
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(
-            content: Text('${fresh.length} pesanan baru masuk!'),
-            action: SnackBarAction(label: 'Lihat', onPressed: () => setState(() => selectedTab = 1)),
-            duration: const Duration(seconds: 6),
-          ),
+          SnackBar(content: Text(message), action: SnackBarAction(label: 'Lihat', onPressed: () => setState(() => selectedTab = 1)), duration: const Duration(seconds: 10)),
         );
       }
     } catch (_) {
       // Polling alarm is best-effort; it must not interrupt cashier work.
+    } finally {
+      _alarmCheckRunning = false;
     }
   }
 

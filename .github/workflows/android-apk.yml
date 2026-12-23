@@ -7,6 +7,13 @@ on:
     paths:
       - "android-pos/**"
       - ".github/workflows/android-apk.yml"
+  pull_request:
+    branches:
+      - android-pos
+    paths:
+      - "android-pos/**"
+      - ".github/workflows/android-apk.yml"
+      - "backend/**"
   workflow_dispatch:
 
 permissions:
