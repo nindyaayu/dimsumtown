@@ -1579,7 +1579,6 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
                       onPressed: sku == null ? null : () {
                         final q = int.tryParse(qty.text) ?? 0;
                         if (q < 1) return;
-                        final selected = menu.firstWhere((m) => m['SKU'].toString() == sku);
                         items.add({
                           'sku': sku, 'qty': q,
                           'role': type == 'SURPRISE' ? 'HAK' : role,
