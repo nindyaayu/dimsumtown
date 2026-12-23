@@ -46,6 +46,7 @@ class _PosHomeState extends State<PosHome> {
   List<String> staff = [];
   String selectedStaff = '';
   String category = 'Semua';
+  String menuSearch = '';
   String outlet = 'DIMSUMTOWN';
   bool loading = false;
   String? error;
@@ -190,8 +191,12 @@ class _PosHomeState extends State<PosHome> {
     return ['Semua', ...values];
   }
 
-  List<Map<String, dynamic>> get visibleProducts => products.where((p) =>
-      category == 'Semua' || (p['KATEGORI'] ?? 'Lainnya').toString() == category).toList();
+  List<Map<String, dynamic>> get visibleProducts => products.where((p) {
+      final categoryMatch = category == 'Semua' || (p['KATEGORI'] ?? 'Lainnya').toString() == category;
+      final q = menuSearch.trim().toUpperCase();
+      final nameMatch = q.isEmpty || (p['NAMA'] ?? '').toString().toUpperCase().contains(q);
+      return categoryMatch && nameMatch;
+    }).toList();
 
   Map<String, dynamic>? get selectedPromo {
     for (final p in promos) {
@@ -283,13 +288,13 @@ class _PosHomeState extends State<PosHome> {
       builder: (context) => StatefulBuilder(builder: (context, setDialog) => AlertDialog(
         title: const Text('Pembayaran'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
-          TextField(controller: customer, textCapitalization: TextCapitalization.words, decoration: InputDecoration(labelText: isSurprisePromo ? 'Nama pelanggan *' : 'Nama pelanggan (opsional)', hintText: 'Nama pelanggan')),
+          TextField(controller: customer, textCapitalization: TextCapitalization.characters, decoration: InputDecoration(labelText: isSurprisePromo ? 'Nama pelanggan *' : 'Nama pelanggan (opsional)', hintText: 'Nama pelanggan')),
           if (isSurprisePromo) ...[
             const SizedBox(height: 10),
             TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Nomor WhatsApp *', hintText: 'Contoh: 081234567890')),
           ], 
           const SizedBox(height: 10),
-          TextField(controller: note, maxLines: 2, textCapitalization: TextCapitalization.sentences, decoration: const InputDecoration(labelText: 'Catatan pesanan (opsional)', hintText: 'Contoh: tanpa saus, ambil jam 15.00', helperText: 'Catatan akan tersimpan bersama transaksi')),
+          TextField(controller: note, maxLines: 2, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Catatan pesanan (opsional)', hintText: 'Contoh: tanpa saus, ambil jam 15.00', helperText: 'Catatan akan tersimpan bersama transaksi')),
           const SizedBox(height: 12),
           DropdownButtonFormField<String>(
             value: method,
@@ -314,7 +319,9 @@ class _PosHomeState extends State<PosHome> {
       _message('Nama pelanggan dan nomor WhatsApp wajib diisi untuk Paket Surprise.');
       return;
     }
-    final amount = num.tryParse(paid.text) ?? 0;
+    customer.text = customer.text.trim().toUpperCase();
+    note.text = note.text.trim().toUpperCase();
+    final amount = num.tryParse(paid.text.replaceAll('.', '').replaceAll(',', '')) ?? 0;
     if (method == 'Tunai' && (amount <= 0 || amount < total)) {
       _message('Uang diterima kurang dari total.');
       return;
@@ -648,6 +655,7 @@ class _PosHomeState extends State<PosHome> {
         onChanged: (v) => setState(() => selectedStaff = v ?? ''),
       )),
     ])),
+    Padding(padding: const EdgeInsets.symmetric(horizontal: 14), child: TextField(decoration: const InputDecoration(prefixIcon: Icon(Icons.search), labelText: 'Cari nama menu', hintText: 'Ketik nama menu...'), onChanged: (v) => setState(() => menuSearch = v))),
     SizedBox(height: 48, child: ListView(scrollDirection: Axis.horizontal, padding: const EdgeInsets.symmetric(horizontal: 14), children: categories.map((c) => Padding(
       padding: const EdgeInsets.symmetric(horizontal: 4),
       child: ChoiceChip(label: Text(c), selected: category == c, onSelected: (_) => setState(() => category = c)),
@@ -1539,6 +1547,42 @@ class _SurprisePickupPageState extends State<SurprisePickupPage> {
 }
 
 
+class PromoRightsHistoryPage extends StatefulWidget {
+  final PosApi api; final String ownerToken;
+  const PromoRightsHistoryPage({super.key,required this.api,required this.ownerToken});
+  @override State<PromoRightsHistoryPage> createState()=>_PromoRightsHistoryPageState();
+}
+class _PromoRightsHistoryPageState extends State<PromoRightsHistoryPage>{
+  bool loading=true; String? error; List<Map> rows=[];
+  @override void initState(){super.initState();load();}
+  Future<void> load()async{
+    setState(()=>loading=true);
+    try{final r=await widget.api.call('ownerGetPromoRights',{'ownerToken':widget.ownerToken});
+      if(mounted)setState(()=>rows=(r['value'] as List? ?? []).whereType<Map>().toList());
+    }catch(e){if(mounted)setState(()=>error=e.toString().replaceFirst('Exception: ',''));}
+    finally{if(mounted)setState(()=>loading=false);}
+  }
+  @override Widget build(BuildContext context)=>Scaffold(
+    appBar:AppBar(title:const Text('Riwayat Hak Promo'),actions:[IconButton(onPressed:load,icon:const Icon(Icons.refresh))]),
+    body:loading?const Center(child:CircularProgressIndicator()):
+      error!=null?Center(child:Text(error!)):
+      rows.isEmpty?const Center(child:Text('Belum ada riwayat hak promo.')):
+      ListView.separated(padding:const EdgeInsets.all(16),itemCount:rows.length,separatorBuilder:(_,__)=>const SizedBox(height:10),itemBuilder:(context,i){
+        final g=rows[i]; final items=(g['items'] as List? ?? []).whereType<Map>().toList();
+        return Card(child:Padding(padding:const EdgeInsets.all(14),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+          Text((g['namaPromo']??'PROMO').toString().toUpperCase(),style:const TextStyle(fontWeight:FontWeight.w800,fontSize:16)),
+          const SizedBox(height:6),
+          Text('PELANGGAN: ${(g['nama']??'-').toString().toUpperCase()}'),
+          Text('WHATSAPP: ${g['phone']??'-'}'),
+          Text('KODE: ${g['kodePromo']??'-'} · ${g['status']??'-'}'),
+          const Divider(),
+          ...items.map((it)=>Padding(padding:const EdgeInsets.symmetric(vertical:3),child:Text('${(it['namaMenu']??'MENU').toString().toUpperCase()} | AWAL ${it['qtyAwal']} | TERPAKAI ${it['terpakai']} | SISA ${it['sisa']}'))),
+          Align(alignment:Alignment.centerRight,child:Text('TOTAL SISA: ${g['sisa']??0}',style:const TextStyle(fontWeight:FontWeight.bold))),
+        ])));
+      }),
+  );
+}
+
 class OwnerDashboardPage extends StatefulWidget {
   final PosApi api;
   final String ownerToken;
@@ -1744,19 +1788,8 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
 
 
   Future<void> keepPromoHistory() async {
-    try{
-      final r=await widget.api.call('ownerGetPromoRights',{'ownerToken':widget.ownerToken});
-      final rows=(r['value'] as List? ?? []).whereType<Map>().toList();
-      if(!mounted)return;
-      await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
-        title:const Text('Riwayat KEEP / Hak Promo'),
-        content:SizedBox(width:520,child:rows.isEmpty?const Text('Belum ada pembelian KEEP promo yang tersimpan.'):ListView(shrinkWrap:true,children:rows.map((g){
-          final items=(g['items'] as List? ?? []).whereType<Map>().map((it)=>'• ${it['namaMenu']} · awal ${it['qtyAwal']} · terpakai ${it['terpakai']} · sisa ${it['sisa']}').join('\\n');
-          return Card(child:ListTile(title:Text((g['namaPromo']??'Promo').toString()),subtitle:Text('${g['nama']} · ${g['phone']}\\n${g['kodePromo']} · ${g['status']} · sisa total ${g['sisa']}\\n$items'),isThreeLine:true));
-        }).toList())),
-        actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Tutup'))],
-      ));
-    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString().replaceFirst('Exception: ',''))));}
+    await Navigator.push(context, MaterialPageRoute(builder: (_) =>
+      PromoRightsHistoryPage(api: widget.api, ownerToken: widget.ownerToken)));
   }
 
   Future<void> keepPromo() async {
