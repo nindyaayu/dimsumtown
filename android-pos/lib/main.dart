@@ -11,6 +11,70 @@ import 'services/printer_service.dart';
 
 final Map<ScaffoldMessengerState, Timer> _topNoticeTimers = {};
 
+const String _soundEnabledKey = 'dimsumtown_sound_enabled';
+
+class PosSound {
+  PosSound._();
+  static bool enabled = true;
+  static bool _unlocked = false;
+  static bool _busy = false;
+
+  static Future<void> loadSetting() async {
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      enabled = prefs.getBool(_soundEnabledKey) ?? true;
+    } catch (_) {}
+  }
+
+  static Future<void> setEnabled(bool value) async {
+    enabled = value;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setBool(_soundEnabledKey, value);
+    } catch (_) {}
+    if (value) {
+      unlock();
+      play('tap');
+    }
+  }
+
+  static void unlock() {
+    if (_unlocked) return;
+    try {
+      SystemSound.play(SystemSoundType.click);
+      _unlocked = true;
+    } catch (_) {}
+  }
+
+  static void play(String kind) {
+    if (!enabled || _busy) return;
+    _busy = true;
+    try {
+      final pattern = <String, List<int>>{
+        'tap': [1],
+        'new_order': [1, 1, 1],
+        'success': [1, 2],
+        'failed': [3, 3],
+        'status': [2],
+        'overdue': [3, 1, 3],
+      }[kind] ?? [1];
+      var index = 0;
+      void next() {
+        if (!enabled || index >= pattern.length) {
+          _busy = false;
+          return;
+        }
+        final tone = pattern[index++];
+        SystemSound.play(tone == 1 ? SystemSoundType.click : SystemSoundType.alert);
+        Future<void>.delayed(Duration(milliseconds: tone == 3 ? 420 : 170), next);
+      }
+      next();
+    } catch (_) {
+      _busy = false;
+    }
+  }
+}
+
 void _showTopNotice(BuildContext context, SnackBar notice) {
   final messenger = ScaffoldMessenger.of(context);
   _topNoticeTimers.remove(messenger)?.cancel();
@@ -109,6 +173,7 @@ class _PosHomeState extends State<PosHome> {
   @override
   void initState() {
     super.initState();
+    PosSound.loadSetting();
     _loadLocal();
     _startOrderAlarm();
   }
@@ -169,10 +234,10 @@ class _PosHomeState extends State<PosHome> {
       if (activeOverdue.isNotEmpty) {
         if (!_isAlarmRinging) {
           _isAlarmRinging = true;
-          SystemSound.play(SystemSoundType.alert);
+          PosSound.play('overdue');
           _beepTimer?.cancel();
           _beepTimer = Timer.periodic(const Duration(milliseconds: 1300), (_) {
-            if (mounted && _isAlarmRinging) SystemSound.play(SystemSoundType.alert);
+            if (mounted && _isAlarmRinging) PosSound.play('overdue');
           });
         }
       } else {
@@ -183,7 +248,7 @@ class _PosHomeState extends State<PosHome> {
       }
       if (_warnedOverdue.length > 500) _warnedOverdue.clear();
       if (((!suppressInitialNewOrderAlert && fresh.isNotEmpty) || overdue.isNotEmpty) && mounted) {
-        SystemSound.play(SystemSoundType.alert);
+        PosSound.play(overdue.isNotEmpty ? 'overdue' : 'new_order');
         final message = [
           if (!suppressInitialNewOrderAlert && fresh.isNotEmpty) '${fresh.length} pesanan baru masuk',
           if (overdue.isNotEmpty) 'Melewati batas: ${overdue.join(', ')}',
@@ -421,6 +486,7 @@ class _PosHomeState extends State<PosHome> {
       }
       // Daftar menu dan promo tidak berubah setelah transaksi; hindari reload master data di jalur pembayaran.
     } catch (e) {
+      PosSound.play('failed');
       _message(e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => loading = false);
@@ -617,7 +683,36 @@ class _PosHomeState extends State<PosHome> {
               : error != null && products.isEmpty
                   ? _connectionError()
                   : wide ? _wideLayout() : _mobileLayout(),
-      bottomNavigationBar: NavigationBar(
+      bottomNavigationBar: SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            SwitchListTile(
+              dense: true,
+              contentPadding: const EdgeInsets.symmetric(horizontal: 18),
+              secondary: Icon(PosSound.enabled ? Icons.volume_up : Icons.volume_off),
+              title: const Text('Notifikasi suara'),
+              subtitle: const Text('Bunyi berbeda untuk pesanan baru, transaksi, dan alarm'),
+              value: PosSound.enabled,
+              onChanged: (value) async {
+                await PosSound.setEnabled(value);
+                if (mounted) setState(() {});
+              },
+            ),
+            NavigationBar(
+              selectedIndex: selectedTab,
+              onDestinationSelected: (index) => setState(() => selectedTab = index),
+              destinations: [
+                const NavigationDestination(icon: Icon(Icons.point_of_sale_outlined), selectedIcon: Icon(Icons.point_of_sale), label: 'Kasir'),
+                const NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Pesanan'),
+                const NavigationDestination(icon: Icon(Icons.search_outlined), selectedIcon: Icon(Icons.search), label: 'Cari Hak'),
+                if (isOwner)
+                  const NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard), label: 'Owner'),
+              ],
+            ),
+          ],
+        ),
+      ),
         selectedIndex: selectedTab,
         onDestinationSelected: (index) => setState(() => selectedTab = index),
         destinations: [
@@ -961,6 +1056,7 @@ class _OrdersPageState extends State<OrdersPage> {
       await widget.api.call('updateOrderStatus', {'id': id, 'status': status});
       if (!mounted) return;
       setState(() => updatingIds.remove(id));
+      PosSound.play('status');
       _showTopNotice('Status $id menjadi $status.');
       // Refresh in background; do not block the visible status change.
       _load(silent: true);
@@ -971,6 +1067,7 @@ class _OrdersPageState extends State<OrdersPage> {
         if (i >= 0) orders[i]['STATUS_PESANAN'] = oldStatus;
         updatingIds.remove(id);
       });
+      PosSound.play('failed');
       _showTopNotice('Status gagal diubah: ${e.toString().replaceFirst('Exception: ', '')}', isError: true);
     }
   }
