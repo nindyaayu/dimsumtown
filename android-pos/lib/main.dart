@@ -1,5 +1,8 @@
 import 'dart:async';
 import 'dart:ui' as ui;
+import 'dart:typed_data';
+import 'dart:math' as math;
+import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -15,8 +18,10 @@ const String _soundEnabledKey = 'dimsumtown_sound_enabled';
 
 class PosSound {
   PosSound._();
+
   static bool enabled = true;
   static bool _busy = false;
+  static final AudioPlayer _player = AudioPlayer();
 
   static Future<void> loadSetting() async {
     try {
@@ -32,34 +37,68 @@ class PosSound {
       await prefs.setBool(_soundEnabledKey, value);
     } catch (_) {}
     if (value) {
-      play('tap');
+      await play('tap');
+    } else {
+      try { await _player.stop(); } catch (_) {}
     }
   }
 
-  static void play(String kind) {
+  static Uint8List _makeTone(double frequency, int durationMs) {
+    const sampleRate = 44100;
+    final samples = (sampleRate * durationMs / 1000).round();
+    final data = ByteData(44 + samples * 2);
+    void ascii(int offset, String value) {
+      for (var i = 0; i < value.length; i++) {
+        data.setUint8(offset + i, value.codeUnitAt(i));
+      }
+    }
+
+    ascii(0, 'RIFF');
+    data.setUint32(4, 36 + samples * 2, Endian.little);
+    ascii(8, 'WAVE');
+    ascii(12, 'fmt ');
+    data.setUint32(16, 16, Endian.little);
+    data.setUint16(20, 1, Endian.little);
+    data.setUint16(22, 1, Endian.little);
+    data.setUint32(24, sampleRate, Endian.little);
+    data.setUint32(28, sampleRate * 2, Endian.little);
+    data.setUint16(32, 2, Endian.little);
+    data.setUint16(34, 16, Endian.little);
+    ascii(36, 'data');
+    data.setUint32(40, samples * 2, Endian.little);
+
+    for (var i = 0; i < samples; i++) {
+      final t = i / sampleRate;
+      final edge = (i / (sampleRate * 0.012)).clamp(0.0, 1.0) *
+          ((samples - i) / (sampleRate * 0.018)).clamp(0.0, 1.0);
+      final wave = (0.34 * edge * 32767 * math.sin(2 * math.pi * frequency * t)).round();
+      data.setInt16(44 + i * 2, wave, Endian.little);
+    }
+    return data.buffer.asUint8List();
+  }
+
+  static Future<void> play(String kind) async {
     if (!enabled || _busy) return;
     _busy = true;
+    final patterns = <String, List<double>>{
+      'tap': [880],
+      'new_order': [880, 880, 1175],
+      'success': [660, 990],
+      'failed': [330, 260],
+      'status': [740],
+      'overdue': [330, 880, 330],
+    };
+    final pattern = patterns[kind] ?? patterns['tap']!;
     try {
-      final pattern = <String, List<int>>{
-        'tap': [1],
-        'new_order': [1, 1, 1],
-        'success': [1, 2],
-        'failed': [3, 3],
-        'status': [2],
-        'overdue': [3, 1, 3],
-      }[kind] ?? [1];
-      var index = 0;
-      void next() {
-        if (!enabled || index >= pattern.length) {
-          _busy = false;
-          return;
-        }
-        final tone = pattern[index++];
-        SystemSound.play(tone == 1 ? SystemSoundType.click : SystemSoundType.alert);
-        Future<void>.delayed(Duration(milliseconds: tone == 3 ? 420 : 170), next);
+      await _player.setVolume(1.0);
+      for (final frequency in pattern) {
+        if (!enabled) break;
+        await _player.play(BytesSource(_makeTone(frequency, 180)));
+        await Future<void>.delayed(const Duration(milliseconds: 240));
       }
-      next();
     } catch (_) {
+      // Audio errors must never interrupt cashier or order processing.
+    } finally {
       _busy = false;
     }
   }
@@ -650,6 +689,14 @@ class _PosHomeState extends State<PosHome> {
           ]),
         ]),
         actions: [
+          IconButton(
+            onPressed: () async {
+              await PosSound.setEnabled(!PosSound.enabled);
+              if (mounted) setState(() {});
+            },
+            icon: Icon(PosSound.enabled ? Icons.volume_up_rounded : Icons.volume_off_rounded),
+            tooltip: PosSound.enabled ? 'Matikan suara' : 'Aktifkan suara',
+          ),
           IconButton(onPressed: _refresh, icon: const Icon(Icons.refresh), tooltip: 'Muat ulang'),
           if (isOwner)
             IconButton(
@@ -675,22 +722,7 @@ class _PosHomeState extends State<PosHome> {
                   ? _connectionError()
                   : wide ? _wideLayout() : _mobileLayout(),
       bottomNavigationBar: SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            SwitchListTile(
-              dense: true,
-              contentPadding: const EdgeInsets.symmetric(horizontal: 18),
-              secondary: Icon(PosSound.enabled ? Icons.volume_up : Icons.volume_off),
-              title: const Text('Notifikasi suara'),
-              subtitle: const Text('Bunyi berbeda untuk pesanan baru, transaksi, dan alarm'),
-              value: PosSound.enabled,
-              onChanged: (value) async {
-                await PosSound.setEnabled(value);
-                if (mounted) setState(() {});
-              },
-            ),
-            NavigationBar(
+        child: NavigationBar(
               selectedIndex: selectedTab,
               onDestinationSelected: (index) => setState(() => selectedTab = index),
               destinations: [
@@ -700,8 +732,6 @@ class _PosHomeState extends State<PosHome> {
                 if (isOwner)
                   const NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard), label: 'Owner'),
               ],
-            ),
-          ],
         ),
       ),
     );
