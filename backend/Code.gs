@@ -266,11 +266,11 @@ function updatePromo(payload,ownerToken) {
   assertOwnerSession_(ownerToken);
   payload=payload||{};
   const id=String(payload.id||"").trim();
-  const name=String(payload.name||"").trim();
+  const name=String(payload.name||"").trim().toUpperCase();
   const code=String(payload.code||"").trim().toUpperCase().replace(/\s+/g,"");
   const start=String(payload.start||"").trim();
   const end=String(payload.end||"").trim();
-  const note=String(payload.note||"").trim();
+  const note=String(payload.note||"").trim().toUpperCase();
   if(!id||!name) throw new Error("ID dan nama promo wajib diisi.");
   if(!/^[A-Z0-9_-]{3,24}$/.test(code)) throw new Error("Kode promo wajib 3-24 karakter (huruf, angka, - atau _).");
   if(start&&end&&start>end) throw new Error("Tanggal akhir tidak boleh sebelum tanggal mulai.");
@@ -578,7 +578,7 @@ function saveCashierOrder(payload) {
         const received=method.toLowerCase()==="tunai"?Number(payload.amountReceived):price;
         if(!Number.isFinite(received)||received<price) throw new Error("Uang diterima kurang dari harga Paket Surprise.");
         const now=new Date(), id=nextOrderId_(), change=Math.max(0,received-price);
-        const customer=String(payload.customer||"Pelanggan Surprise").trim();
+        const customer=String(payload.customer||"Pelanggan Surprise").trim().toUpperCase();
         const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"OFFLINE",PLATFORM:"KASIR",KODE_PESANAN:id,NAMA_PELANGGAN:customer,NO_TELEPON:phone,SUBTOTAL:price,DISKON:0,TOTAL:price,METODE_BAYAR:method,STATUS_BAYAR:"SUDAH DIBAYAR",STATUS_PESANAN:"DISIMPAN",CATATAN:"PEMBELIAN PAKET SURPRISE · HAK DISIMPAN",DIBUAT_OLEH:String(payload.createdBy).trim(),MODE_PENGERJAAN:"KEEP_SURPRISE",UANG_DITERIMA:received,KEMBALIAN:change,KODE_PROMO:promo.KODE_PROMO||"",NAMA_PROMO:promo.NAMA_PROMO||""};
         const th=txSh.getRange(1,1,1,txSh.getLastColumn()).getValues()[0].map(String);formatPhoneColumnAsText_(txSh);txSh.appendRow(th.map(h=>tx[h]!==undefined?tx[h]:""));
         const detailHeaders=detailSh.getRange(1,1,1,detailSh.getLastColumn()).getValues()[0].map(String);
@@ -642,7 +642,7 @@ function ownerKeepPromo(token,payload) {
   try {
     payload=payload||{};
     const phone=normalizePhoneForStorage_(payload.phone);
-    const customer=String(payload.customer||"").trim();
+    const customer=String(payload.customer||"").trim().toUpperCase();
     const staff="OWNER";
     if(customer.length<2) throw new Error("Nama pelanggan wajib diisi.");
     if(phone.length<8) throw new Error("Nomor telepon/WhatsApp wajib diisi.");
@@ -987,9 +987,9 @@ function saveMenuItem(payload,ownerToken) {
   assertOwnerSession_(ownerToken);
   const sh=getDb_().getSheetByName("MENU");
   const sku=String(payload.sku||"").trim();
-  const name=String(payload.name||"").trim();
+  const name=String(payload.name||"").trim().toUpperCase();
   const price=Number(payload.price);
-  const category=String(payload.category||"Lainnya").trim();
+  const category=String(payload.category||"Lainnya").trim().toUpperCase();
   const status=String(payload.status||"AKTIF").toUpperCase();
   if(!name || !Number.isFinite(price) || price<0) throw new Error("Nama dan harga produk wajib valid.");
   if(!["AKTIF","NONAKTIF"].includes(status)) throw new Error("Status menu tidak valid.");
