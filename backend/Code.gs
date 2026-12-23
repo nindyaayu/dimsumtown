@@ -621,8 +621,8 @@ function ownerKeepPromo(token,payload) {
     const promos=readObjects_(ss.getSheetByName("PROMO"));
     const today=Utilities.formatDate(new Date(),TZ,"yyyy-MM-dd");
     const promo=promos.find(p=>String(p.ID_PROMO)===String(payload.promoId));
-    if(!promo || String(promo.JENIS_PROMO).toUpperCase()!=="LANGSUNG" || !promoIsCurrentlyValid_(promo,today))
-      throw new Error("Pilih promo langsung yang masih aktif. Paket Surprise tetap memakai alur Surprise.");
+    if(!promo || !["LANGSUNG","SURPRISE"].includes(String(promo.JENIS_PROMO).toUpperCase()) || !promoIsCurrentlyValid_(promo,today))
+      throw new Error("Pilih promo aktif yang masih berlaku.");
     const details=readObjects_(ss.getSheetByName("DETAIL_PROMO")).filter(x=>String(x.ID_PROMO)===String(promo.ID_PROMO));
     if(!details.length) throw new Error("Komponen promo tidak ditemukan.");
     const menu=readObjects_(ss.getSheetByName("MENU"));
@@ -636,7 +636,10 @@ function ownerKeepPromo(token,payload) {
       if(!Number.isFinite(price)||price<0) throw new Error("Harga promo tidak valid.");
       return {sku:m.SKU,name:m.NAMA,qty,price,line:qty*price,role};
     });
-    const total=items.reduce((s,x)=>s+x.line,0);
+    const isSurprise=String(promo.JENIS_PROMO).toUpperCase()==="SURPRISE";
+    if(isSurprise) items.forEach(x=>{x.price=0;x.line=0;});
+    const total=isSurprise?Number(promo.HARGA_PAKET||0):items.reduce((s,x)=>s+x.line,0);
+    if(!Number.isFinite(total)||total<0) throw new Error("Total promo tidak valid.");
     const method=String(payload.method||"Tunai");
     const received=method.toLowerCase()==="tunai"?Number(payload.amountReceived):total;
     if(!Number.isFinite(received)||received<total) throw new Error("Pembayaran kurang dari total promo.");
