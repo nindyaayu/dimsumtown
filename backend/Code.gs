@@ -605,7 +605,10 @@ function ownerKeepPromo(token,payload) {
     const staff="OWNER";
     if(customer.length<2) throw new Error("Nama pelanggan wajib diisi.");
     if(phone.length<8) throw new Error("Nomor telepon/WhatsApp wajib diisi.");
-    const ss=getDb_(), promos=readObjects_(ss.getSheetByName("PROMO"));
+    const ss=getDb_();
+    let hakPromoSh=ss.getSheetByName("HAK_PROMO");
+    if(!hakPromoSh){hakPromoSh=ss.insertSheet("HAK_PROMO");hakPromoSh.getRange(1,1,1,SHEETS.HAK_PROMO.length).setValues([SHEETS.HAK_PROMO]);hakPromoSh.setFrozenRows(1);}
+    const promos=readObjects_(ss.getSheetByName("PROMO"));
     const today=Utilities.formatDate(new Date(),TZ,"yyyy-MM-dd");
     const promo=promos.find(p=>String(p.ID_PROMO)===String(payload.promoId));
     if(!promo || String(promo.JENIS_PROMO).toUpperCase()!=="LANGSUNG" || !promoIsCurrentlyValid_(promo,today))
