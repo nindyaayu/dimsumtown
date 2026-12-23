@@ -264,6 +264,34 @@ class _PosHomeState extends State<PosHome> {
     });
   }
 
+
+  Future<void> _findPromoRights() async {
+    final phone=TextEditingController();
+    await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+      title:const Text('Cari Hak Promo'),
+      content:SizedBox(width:440,child:TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'Nomor telepon / WhatsApp pelanggan'))),
+      actions:[
+        TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Tutup')),
+        FilledButton(onPressed:()async{
+          try{
+            final r=await api.call('findPromoRights',{'phone':phone.text});
+            final rows=(r['value'] as List? ?? []).whereType<Map>().toList();
+            if(!mounted)return;
+            Navigator.pop(ctx);
+            if(rows.isEmpty){_message('Hak promo aktif tidak ditemukan.');return;}
+            await showDialog<void>(context:context,builder:(d)=>AlertDialog(title:const Text('Hak promo tersedia'),content:SizedBox(width:440,child:ListView(shrinkWrap:true,children:rows.map((g){
+              final items=(g['items'] as List? ?? []).whereType<Map>().map((it)=>(it['namaMenu'].toString()+' · sisa '+it['sisa'].toString())).join('\\n');
+              return Card(child:ListTile(title:Text(g['namaPromo'].toString()),subtitle:Text(g['nama'].toString()+' · '+g['phone'].toString()+'\\n'+items),isThreeLine:true,trailing:IconButton(icon:const Icon(Icons.check_circle_outline),onPressed:()async{
+                try{final result=await api.call('claimPromoRights',{'idPembelian':g['idPembelian'],'staff':selectedStaff.isEmpty?'Kasir':selectedStaff});if(d.mounted)Navigator.pop(d);if(mounted)_message('Hak berhasil diklaim. Pesanan '+result['id'].toString()+' masuk antrean.');}
+                catch(e){if(mounted)_message(e.toString());}
+              })));
+            }).toList())),actions:[TextButton(onPressed:()=>Navigator.pop(d),child:const Text('Tutup'))]));
+          }catch(e){if(mounted)_message(e.toString().replaceFirst('Exception: ',''));}
+        },child:const Text('Cari')),
+      ],
+    ));
+  }
+
   Future<void> _checkout() async {
     if (cart.isEmpty && selectedPromo == null) return;
     if (selectedStaff.isEmpty) {
@@ -721,6 +749,8 @@ class _PosHomeState extends State<PosHome> {
           icon: const Icon(Icons.point_of_sale),
           label: Text(loading ? 'Memproses...' : 'Bayar · Rp ${total.toStringAsFixed(0)}'),
         )),
+        const SizedBox(height:8),
+        SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:loading?null:_findPromoRights,icon:const Icon(Icons.card_giftcard_outlined),label:const Text('Cari Hak Promo'))),
       ])),
     ]),
   );
@@ -1646,6 +1676,28 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
   }
 
   Future<void> promos()async{try{final r=await widget.api.call('ownerGetPromoData',{'ownerToken':widget.ownerToken});final ps=(r['promos'] as List? ?? []).whereType<Map>().toList();if(!mounted)return;await showDialog<void>(context:context,builder:(x)=>AlertDialog(title:const Text('Promo terdaftar'),content:SizedBox(width:480,child:ps.isEmpty?const Text('Belum ada promo'):ListView(shrinkWrap:true,children:ps.map((p)=>ListTile(title:Text((p['NAMA_PROMO']??'-').toString()),subtitle:Text((p['KODE_PROMO']??'').toString()+' · '+(p['STATUS']??'').toString()),trailing:Switch(value:(p['STATUS']??'').toString().toUpperCase()=='AKTIF',onChanged:(v)async{await widget.api.call('ownerSetPromoStatus',{'ownerToken':widget.ownerToken,'id':p['ID_PROMO'],'status':v?'AKTIF':'NONAKTIF'});if(x.mounted)Navigator.pop(x);promos();}))).toList())),actions:[TextButton(onPressed:()=>Navigator.pop(x),child:const Text('Tutup'))]));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}
+
+  Future<void> keepPromo() async {
+    final name=TextEditingController(),phone=TextEditingController(),paid=TextEditingController();
+    List<Map> promos=[];
+    try{final r=await widget.api.call('ownerGetPromoData',{'ownerToken':widget.ownerToken});promos=(r['promos'] as List? ?? []).whereType<Map>().where((p)=>(p['JENIS_PROMO']??'').toString().toUpperCase()=='LANGSUNG'&&(p['STATUS']??'').toString().toUpperCase()=='AKTIF').toList();}
+    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));return;}
+    if(promos.isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Belum ada promo langsung aktif.')));return;}
+    String? promoId=promos.first['ID_PROMO'].toString();String method='Tunai';
+    num totalFor(String? id){final p=promos.firstWhere((x)=>x['ID_PROMO'].toString()==id);return (p['items'] as List? ?? []).whereType<Map>().fold<num>(0,(sum,it){final q=num.tryParse(it['QTY']?.toString()??'')??0;final role=(it['PERAN']??'').toString().toUpperCase();final offer=(it['JENIS_PENAWARAN']??'').toString().toUpperCase();final normal=num.tryParse(it['HARGA_NORMAL']?.toString()??'')??0;final special=num.tryParse(it['HARGA_PROMO']?.toString()??'')??normal;return sum+q*(role=='BONUS'?0:offer=='HARGA_KHUSUS'?special:normal);});}
+    paid.text=totalFor(promoId).toStringAsFixed(0);
+    final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh)=>AlertDialog(title:const Text('KEEP Promo'),content:SizedBox(width:440,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
+      DropdownButtonFormField<String>(value:promoId,isExpanded:true,decoration:const InputDecoration(labelText:'Promo langsung'),items:promos.map((p)=>DropdownMenuItem(value:p['ID_PROMO'].toString(),child:Text(p['KODE_PROMO'].toString()+' · '+p['NAMA_PROMO'].toString()))).toList(),onChanged:(v)=>refresh(()=>{promoId=v;paid.text=totalFor(v).toStringAsFixed(0);})),
+      TextField(controller:name,decoration:const InputDecoration(labelText:'Nama pelanggan *')),
+      TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'Nomor telepon / WhatsApp *')),
+      DropdownButtonFormField<String>(value:method,decoration:const InputDecoration(labelText:'Metode pembayaran'),items:const ['Tunai','QRIS','Transfer'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>refresh(()=>method=v??'Tunai')),
+      TextField(controller:paid,keyboardType:TextInputType.number,decoration:InputDecoration(labelText:'Uang diterima · total Rp '+totalFor(promoId).toStringAsFixed(0))),
+      const Text('Hak promo disimpan dan belum masuk antrean. Pelanggan mengambilnya nanti melalui Kasir > Cari Hak.',style:TextStyle(fontSize:12)),
+    ]))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Simpan KEEP'))])));
+    if(ok!=true)return;
+    try{final r=await widget.api.call('ownerKeepPromo',{'ownerToken':widget.ownerToken,'promoId':promoId,'customer':name.text.trim(),'phone':phone.text.trim(),'method':method,'amountReceived':num.tryParse(paid.text)??0});if(mounted){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('KEEP tersimpan: '+r['id'].toString())));await load();}}
+    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString().replaceFirst('Exception: ',''))));}
+  }
   Future<void> createOnlineOrder() async {
     final customer = TextEditingController();
     final phone = TextEditingController();
@@ -1743,7 +1795,7 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
     final pages=<Widget>[
       ListView(padding:const EdgeInsets.all(16),children:[Text('Dashboard Owner',style:Theme.of(context).textTheme.headlineSmall),Wrap(spacing:8,children:[_metric('Omzet hari ini',money(todays.fold<num>(0,(v,o)=>v+(num.tryParse(o['TOTAL']?.toString()??'')??0))),Icons.payments),_metric('Transaksi hari ini',todays.length.toString(),Icons.receipt),_metric('Menu',menus.length.toString(),Icons.restaurant_menu)]),const Text('Pesanan terbaru',style:TextStyle(fontWeight:FontWeight.bold)),...orders.reversed.take(25).map((o)=>ListTile(title:Text((o['ID_TRANSAKSI']??'-').toString()),subtitle:Text((o['NAMA_PELANGGAN']??'Pelanggan').toString()+' · '+(o['STATUS_PESANAN']??'-').toString()),trailing:Text(money(o['TOTAL']))) )]),
       ListView(padding:const EdgeInsets.all(16),children:[Row(children:[const Expanded(child:Text('Kelola menu',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold))),FilledButton.icon(onPressed:()=>editMenu(),icon:const Icon(Icons.add),label:const Text('Tambah'))]),...menus.map((m)=>ListTile(title:Text((m['NAMA']??'-').toString()),subtitle:Text((m['SKU']??'').toString()+' · '+(m['KATEGORI']??'').toString()+' · '+(m['STATUS']??'').toString()),trailing:IconButton(onPressed:()=>editMenu(m),icon:const Icon(Icons.edit))))]),
-      ListView(padding:const EdgeInsets.all(16),children:[const Text('Kelola promo',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),const Text('Buat promo seperti paket menu, atur periode, lalu aktifkan atau nonaktifkan kapan saja.'),const SizedBox(height:12),FilledButton.icon(onPressed:createPromo,icon:const Icon(Icons.add),label:const Text('Tambah promo')),const SizedBox(height:8),OutlinedButton.icon(onPressed:promos,icon:const Icon(Icons.local_offer_outlined),label:const Text('Daftar promo & status'))]),
+      ListView(padding:const EdgeInsets.all(16),children:[const Text('Kelola promo',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),const Text('Buat promo seperti paket menu, atur periode, lalu aktifkan atau nonaktifkan kapan saja.'),const SizedBox(height:12),FilledButton.icon(onPressed:createPromo,icon:const Icon(Icons.add),label:const Text('Tambah promo')),const SizedBox(height:8),FilledButton.icon(onPressed:keepPromo,icon:const Icon(Icons.bookmark_add_outlined),label:const Text('KEEP / Simpan Hak Promo')),const SizedBox(height:8),OutlinedButton.icon(onPressed:promos,icon:const Icon(Icons.local_offer_outlined),label:const Text('Daftar promo & status'))]),
       ListView(padding:const EdgeInsets.all(16),children:[
         Row(children:[const Expanded(child:Text('Pesanan Online',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold))),FilledButton.icon(onPressed:createOnlineOrder,icon:const Icon(Icons.add),label:const Text('Tambah pesanan'))]),
         const Text('Pesanan online yang dibuat Owner tercatat di transaksi bersama dan tidak mengganggu kasir.'),
