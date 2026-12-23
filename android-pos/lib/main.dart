@@ -573,10 +573,8 @@ class _PosHomeState extends State<PosHome> {
       body: selectedTab == 1
           ? OrdersPage(api: api)
           : selectedTab == 2
-              ? SurprisePickupPage(api: api, staff: selectedStaff)
-              : selectedTab == 3
-                  ? PromoRightsPage(api: api, staff: selectedStaff)
-                  : selectedTab == 4 && isOwner
+              ? PromoRightsPage(api: api, staff: selectedStaff)
+              : selectedTab == 3 && isOwner
                       ? OwnerDashboardPage(api: api, ownerToken: ownerToken!)
           : loading && products.isEmpty
               ? const Center(child: CircularProgressIndicator())
@@ -589,7 +587,6 @@ class _PosHomeState extends State<PosHome> {
         destinations: [
           const NavigationDestination(icon: Icon(Icons.point_of_sale_outlined), selectedIcon: Icon(Icons.point_of_sale), label: 'Kasir'),
           const NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Pesanan'),
-          const NavigationDestination(icon: Icon(Icons.card_giftcard_outlined), selectedIcon: Icon(Icons.card_giftcard), label: 'Surprise'),
           const NavigationDestination(icon: Icon(Icons.search_outlined), selectedIcon: Icon(Icons.search), label: 'Cari Hak'),
           if (isOwner)
             const NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard), label: 'Owner'),
@@ -1320,25 +1317,62 @@ class PromoRightsPage extends StatefulWidget {
   @override State<PromoRightsPage> createState() => _PromoRightsPageState();
 }
 class _PromoRightsPageState extends State<PromoRightsPage> {
-  final phone=TextEditingController(); List<Map<String,dynamic>> rights=[]; bool loading=false; String? error;
+  final phone=TextEditingController();
+  List<Map<String,dynamic>> rights=[];
+  bool loading=false; String? error;
   @override void dispose(){phone.dispose();super.dispose();}
   Future<void> search() async {
-    if(phone.text.replaceAll(RegExp(r'\D'),'').length<8){setState(()=>error='Masukkan nomor minimal 8 angka.');return;}
-    setState(() { loading=true; error=null; rights=[]; });
-    try{final r=await widget.api.call('findPromoRights',{'phone':phone.text.trim()});final list=(r['rights'] as List? ?? []);if(!mounted)return;setState(()=>rights=list.whereType<Map>().map((x)=>Map<String,dynamic>.from(x)).toList());if(rights.isEmpty)setState(()=>error='Tidak ada hak promo aktif untuk nomor ini.');}
-    catch(e){if(mounted)setState(()=>error=e.toString().replaceFirst('Exception: ',''));}finally{if(mounted)setState(()=>loading=false);}
+    if(phone.text.replaceAll(RegExp(r'\\D'),'').length<8){setState(()=>error='Masukkan nomor WhatsApp minimal 8 angka.');return;}
+    setState(()=>{loading=true,error=null,rights=<Map<String,dynamic>>[]});
+    try{
+      final r=await widget.api.call('findAllPromoRights',{'phone':phone.text.trim()});
+      final list=(r['rights'] as List? ?? []);
+      if(!mounted)return;
+      setState(()=>rights=list.whereType<Map>().map((x)=>Map<String,dynamic>.from(x)).toList());
+      if(rights.isEmpty)setState(()=>error='Hak promo / Surprise aktif tidak ditemukan.');
+    }catch(e){if(mounted)setState(()=>error=e.toString().replaceFirst('Exception: ',''));}
+    finally{if(mounted)setState(()=>loading=false);}
   }
-  Future<void> claim(Map<String,dynamic> g) async {
-    final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Klaim hak promo'),content:Text('Pelanggan: '+(g['nama']??'').toString()+'\\nPromo: '+(g['namaPromo']??'').toString()+'\\nSeluruh sisa hak promo akan dibuat menjadi pesanan.'),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Klaim'))]));
-    if(ok!=true)return;setState(()=>loading=true);
-    try{final r=await widget.api.call('claimPromoRights',{'idPembelian':g['idPembelian'],'staff':widget.staff});if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('Klaim berhasil. Pesanan: '+(r['id']??'').toString())));await search();}
-    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString().replaceFirst('Exception: ',''))));}finally{if(mounted)setState(()=>loading=false);}
+  Future<void> schedule(Map<String,dynamic> right) async {
+    final qty=TextEditingController(text:'1');
+    DateTime date=DateTime.now().add(const Duration(days:1)); String time='11:00';
+    final result=await showDialog<Map<String,dynamic>>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh)=>AlertDialog(
+      title:const Text('Jadwalkan pengambilan'),
+      content:Column(mainAxisSize:MainAxisSize.min,children:[
+        Text((right['namaPromo']??'Promo').toString(),style:const TextStyle(fontWeight:FontWeight.bold)),
+        Text((right['namaMenu']??'Menu').toString()),
+        Text('Sisa hak: ${right['sisa']??0}'),
+        TextField(controller:qty,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Jumlah yang diambil')),
+        OutlinedButton.icon(onPressed:()async{final d=await showDatePicker(context:ctx,initialDate:date,firstDate:DateTime.now().add(const Duration(days:1)),lastDate:DateTime.now().add(const Duration(days:365)));if(d!=null)refresh(()=>date=d);},icon:const Icon(Icons.calendar_month),label:Text('${date.day.toString().padLeft(2,'0')}/${date.month.toString().padLeft(2,'0')}/${date.year}')),
+        DropdownButtonFormField<String>(value:time,decoration:const InputDecoration(labelText:'Jam pengambilan'),items:List.generate(22,(i){final m=660+i*30;final t='${(m~/60).toString().padLeft(2,'0')}:${(m%60).toString().padLeft(2,'0')}';return DropdownMenuItem(value:t,child:Text(t));}),onChanged:(v)=>refresh(()=>time=v??time)),
+        const Text('Semua pengambilan wajib dijadwalkan minimal H-1.',style:TextStyle(fontSize:12)),
+      ]),
+      actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(ctx,{'qty':int.tryParse(qty.text)??0,'date':'${date.year}-${date.month.toString().padLeft(2,'0')}-${date.day.toString().padLeft(2,'0')}','time':time}),child:const Text('Simpan jadwal'))],
+    )));
+    qty.dispose(); if(result==null)return;
+    setState(()=>loading=true);
+    try{
+      final res=await widget.api.call('schedulePromoPickup',{'idHak':right['idHak'],'jenisHak':right['jenisHak'],'qty':result['qty'],'date':result['date'],'time':result['time'],'staff':widget.staff});
+      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(res['message']?.toString()??'Pengambilan dijadwalkan.')));
+      await search();
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString().replaceFirst('Exception: ',''))));}
+    finally{if(mounted)setState(()=>loading=false);}
   }
   @override Widget build(BuildContext context)=>Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
-    const Text('Cari Hak Promo',style:TextStyle(fontSize:22,fontWeight:FontWeight.w800)),const Text('Cari hak promo KEEP menggunakan nomor WhatsApp pelanggan.'),const SizedBox(height:12),
+    const Text('Cari Hak',style:TextStyle(fontSize:22,fontWeight:FontWeight.w800)),
+    const Text('Cari hak KEEP dan Paket Surprise dengan nomor WhatsApp pelanggan. Jadwal pengambilan minimal H-1.'),
+    const SizedBox(height:12),
     Row(children:[Expanded(child:TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'Nomor telepon / WhatsApp',hintText:'08xxxxxxxxxx'),onSubmitted:(_)=>search())),const SizedBox(width:8),FilledButton(onPressed:loading?null:search,child:const Text('Cari'))]),
-    if(loading)const LinearProgressIndicator(),if(error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(error!,style:const TextStyle(color:Colors.deepOrange))),
-    Expanded(child:ListView(children:rights.map((g)=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Text((g['namaPromo']??'Promo').toString(),style:const TextStyle(fontWeight:FontWeight.bold)),Text((g['nama']??'').toString()+' · '+(g['phone']??'').toString()),...(g['items'] as List? ?? []).whereType<Map>().map((it)=>ListTile(dense:true,title:Text((it['namaMenu']??'-').toString()),subtitle:Text('Awal '+(it['qtyAwal']??0).toString()+' · Terpakai '+(it['terpakai']??0).toString()),trailing:Text('Sisa '+(it['sisa']??0).toString()))),Align(alignment:Alignment.centerRight,child:FilledButton(onPressed:loading?null:()=>claim(g),child:const Text('Klaim hak promo')))])))).toList()))
+    if(loading)const LinearProgressIndicator(),
+    if(error!=null)Padding(padding:const EdgeInsets.all(8),child:Text(error!,style:const TextStyle(color:Colors.deepOrange))),
+    Expanded(child:ListView(children:rights.map((g)=>Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
+      Row(children:[Expanded(child:Text((g['namaPromo']??'Promo').toString(),style:const TextStyle(fontWeight:FontWeight.bold))),Chip(label:Text((g['jenisHak']??'KEEP').toString()))]),
+      Text('${g['nama']??'-'} · ${g['phone']??'-'}'),
+      Text((g['namaMenu']??'Menu').toString()),
+      Text('Awal ${g['qtyAwal']??0} · Terpakai ${g['terpakai']??0} · Sisa ${g['sisa']??0}',style:const TextStyle(fontWeight:FontWeight.w600)),
+      const SizedBox(height:8),
+      SizedBox(width:double.infinity,child:FilledButton.icon(onPressed:loading?null:()=>schedule(g),icon:const Icon(Icons.calendar_month),label:const Text('Jadwalkan pengambilan')))
+    ])))).toList()))
   ]));
 }
 
