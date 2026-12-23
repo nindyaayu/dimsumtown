@@ -135,6 +135,7 @@ function setupDatabase() {
       if(col) sh.getRange(1,col,sh.getMaxRows(),1).setNumberFormat("@");
     }
   });
+  repairPhoneNumberColumns_();
   installRegularMenuDIMSUMTOWN_();
   clearCashierMasterCache_();
   return "Database siap. Header lama dipertahankan dan kolom yang kurang ditambahkan.";
@@ -833,6 +834,25 @@ function formatPhoneColumnAsText_(sh) {
   const headers=sh.getRange(1,1,1,sh.getLastColumn()).getValues()[0].map(String);
   const col=headers.indexOf("NO_TELEPON")+1;
   if(col) sh.getRange(1,col,sh.getMaxRows(),1).setNumberFormat("@");
+}
+
+function repairPhoneNumberColumns_() {
+  const ss=getDb_();
+  ["TRANSAKSI","HAK_SURPRISE","HAK_PROMO","RIWAYAT_PENGAMBILAN"].forEach(name=>{
+    const sh=ss.getSheetByName(name); if(!sh||sh.getLastRow()<2)return;
+    const headers=sh.getRange(1,1,1,sh.getLastColumn()).getValues()[0].map(String);
+    const col=headers.indexOf("NO_TELEPON")+1; if(!col)return;
+    const range=sh.getRange(2,col,sh.getLastRow()-1,1);
+    const values=range.getValues().map(row=>{
+      const raw=row[0]; if(raw===""||raw===null)return [""];
+      const digits=String(raw).replace(/\\D/g,"");
+      if(digits.length<8)return [String(raw)];
+      return [normalizePhoneForStorage_(digits)];
+    });
+    range.setNumberFormat("@");
+    range.setValues(values);
+    sh.getRange(1,col,sh.getMaxRows(),1).setNumberFormat("@");
+  });
 }
 
 function appendObjectsBatch_(sheetName, objects) {
