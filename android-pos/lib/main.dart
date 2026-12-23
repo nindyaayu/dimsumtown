@@ -1323,7 +1323,7 @@ class _PromoRightsPageState extends State<PromoRightsPage> {
   final phone=TextEditingController(); List<Map<String,dynamic>> rights=[]; bool loading=false; String? error;
   @override void dispose(){phone.dispose();super.dispose();}
   Future<void> search() async {
-    if(phone.text.replaceAll(RegExp(r'\\D'),'').length<8){setState(()=>error='Masukkan nomor minimal 8 angka.');return;}
+    if(phone.text.replaceAll(RegExp(r'\D'),'').length<8){setState(()=>error='Masukkan nomor minimal 8 angka.');return;}
     setState(() { loading=true; error=null; rights=[]; });
     try{final r=await widget.api.call('findPromoRights',{'phone':phone.text.trim()});final list=(r['rights'] as List? ?? []);if(!mounted)return;setState(()=>rights=list.whereType<Map>().map((x)=>Map<String,dynamic>.from(x)).toList());if(rights.isEmpty)setState(()=>error='Tidak ada hak promo aktif untuk nomor ini.');}
     catch(e){if(mounted)setState(()=>error=e.toString().replaceFirst('Exception: ',''));}finally{if(mounted)setState(()=>loading=false);}
@@ -1364,7 +1364,7 @@ class _SurprisePickupPageState extends State<SurprisePickupPage> {
   }
 
   Future<void> _search() async {
-    final value = phone.text.replaceAll(RegExp(r'\\D'), '');
+    final value = phone.text.replaceAll(RegExp(r'\D'), '');
     if (value.length < 8) {
       setState(() => error = 'Masukkan nomor WhatsApp minimal 8 angka.');
       return;
