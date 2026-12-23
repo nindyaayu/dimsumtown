@@ -48,7 +48,7 @@ function doPost(e) {
       case "ownerKeepPromo":
         result = ownerKeepPromo(String(payload.ownerToken || ""), payload);
         break;
-      case "findPromoRights":
+      case "findAllPromoRights":\n        result = {rights: findAllPromoRights(String(payload.phone || ""))};\n        break;\n      case "schedulePromoPickup":\n        result = schedulePromoPickup(payload);\n        break;\n      case "findPromoRights":
         result = {rights: findPromoRights(String(payload.phone || ""))};
         break;
       case "claimPromoRights":
