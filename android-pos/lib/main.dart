@@ -1061,9 +1061,7 @@ class _OrdersPageState extends State<OrdersPage> {
       );
     } catch (e) {
       if (mounted) {
-        _showTopNotice(context, 
-          SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
-        );
+        _showTopNotice(e.toString().replaceFirst('Exception: ', ''));
       }
     }
   }
@@ -1099,15 +1097,11 @@ class _OrdersPageState extends State<OrdersPage> {
         staff: (order['DIBUAT_OLEH'] ?? 'Kasir').toString(),
       );
       if (mounted) {
-        _showTopNotice(context, 
-          const SnackBar(content: Text('Bukti pengambilan berhasil dicetak.')),
-        );
+        _showTopNotice('Bukti pengambilan berhasil dicetak.');
       }
     } catch (e) {
       if (mounted) {
-        _showTopNotice(context, 
-          SnackBar(content: Text('Cetak bukti gagal: ${e.toString().replaceFirst('Exception: ', '')}')),
-        );
+        _showTopNotice('Cetak bukti gagal: ${e.toString().replaceFirst('Exception: ', '')}', isError: true);
       }
     }
   }
