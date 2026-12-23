@@ -1,4 +1,6 @@
 import 'dart:async';
+import 'dart:ui' as ui;
+import 'package:flutter/rendering.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -301,7 +303,7 @@ class _PosHomeState extends State<PosHome> {
     final customer = TextEditingController();
     final phone = TextEditingController();
     final note = TextEditingController();
-    final paid = TextEditingController(text: total.toStringAsFixed(0));
+    final paid = TextEditingController();
     String method = 'Tunai';
     final ok = await showDialog<bool>(
       context: context,
@@ -320,10 +322,10 @@ class _PosHomeState extends State<PosHome> {
             value: method,
             decoration: const InputDecoration(labelText: 'Metode pembayaran'),
             items: ['Tunai', 'QRIS', 'Transfer'].map((e) => DropdownMenuItem(value: e, child: Text(e))).toList(),
-            onChanged: (v) => setDialog(() => method = v ?? 'Tunai'),
+            onChanged: (v) => setDialog(() { method = v ?? 'Tunai'; paid.clear(); }),
           ),
           const SizedBox(height: 12),
-          TextField(controller: paid, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Uang diterima')),
+          if (method == 'Tunai') TextField(controller: paid, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Uang diterima', hintText: 'Isi nominal uang dari pelanggan')),
           const SizedBox(height: 8),
           Align(alignment: Alignment.centerLeft, child: Text('Total: Rp ${total.toStringAsFixed(0)}', style: const TextStyle(fontWeight: FontWeight.bold))),
           if (selectedPromo != null) Align(alignment: Alignment.centerLeft, child: Text('Promo: ${selectedPromo!['NAMA_PROMO']}', style: const TextStyle(color: Color(0xFFB4532A)))),
@@ -340,7 +342,7 @@ class _PosHomeState extends State<PosHome> {
       return;
     }
     final amount = num.tryParse(paid.text) ?? 0;
-    if (method == 'Tunai' && amount < total) {
+    if (method == 'Tunai' && (amount <= 0 || amount < total)) {
       _message('Uang diterima kurang dari total.');
       return;
     }
@@ -457,13 +459,16 @@ class _PosHomeState extends State<PosHome> {
     required String method,
     required String staffName,
   }) {
+    final receiptKey = GlobalKey();
     showDialog<void>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('Struk transaksi'),
         content: SizedBox(
           width: 380,
-          child: SingleChildScrollView(
+          child: RepaintBoundary(
+            key: receiptKey,
+            child: SingleChildScrollView(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
@@ -493,12 +498,29 @@ class _PosHomeState extends State<PosHome> {
               ],
             ),
           ),
+          ),
         ),
         actions: [
           TextButton.icon(
-            onPressed: () => Share.share(_receiptShareText(transactionId, customer, note, items, total, paid, change, method, staffName), subject: 'Struk DIMSUMTOWN $transactionId'),
+            onPressed: () async {
+              try {
+                final boundary = receiptKey.currentContext?.findRenderObject() as RenderRepaintBoundary?;
+                if (boundary == null) throw Exception('Tampilan struk belum siap.');
+                final image = await boundary.toImage(pixelRatio: 3);
+                final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+                image.dispose();
+                if (bytes == null) throw Exception('Gagal membuat gambar struk.');
+                await Share.shareXFiles(
+                  [XFile.fromData(bytes.buffer.asUint8List(), mimeType: 'image/png', name: 'Struk-DIMSUMTOWN-$transactionId.png')],
+                  subject: 'Struk DIMSUMTOWN $transactionId',
+                  text: 'Struk transaksi DIMSUMTOWN $transactionId',
+                );
+              } catch (e) {
+                _message('Gagal membagikan gambar struk: ${e.toString()}');
+              }
+            },
             icon: const Icon(Icons.share),
-            label: const Text('Bagikan'),
+            label: const Text('Bagikan PNG'),
           ),
           TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Tutup')),
           FilledButton.icon(
@@ -749,8 +771,7 @@ class _PosHomeState extends State<PosHome> {
           icon: const Icon(Icons.point_of_sale),
           label: Text(loading ? 'Memproses...' : 'Bayar · Rp ${total.toStringAsFixed(0)}'),
         )),
-        const SizedBox(height:8),
-        SizedBox(width:double.infinity,child:OutlinedButton.icon(onPressed:loading?null:_findPromoRights,icon:const Icon(Icons.card_giftcard_outlined),label:const Text('Cari Hak Promo'))),
+
       ])),
     ]),
   );
@@ -1753,9 +1774,9 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
     final end=TextEditingController(text:(p['TANGGAL_SELESAI']??'').toString().split('T').first);
     final note=TextEditingController(text:(p['KETERANGAN']??'').toString());
     final price=TextEditingController(text:(p['HARGA_PAKET']??'').toString());
-    final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Detail promo'),content:SizedBox(width:460,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:name,decoration:const InputDecoration(labelText:'Nama promo')),TextField(controller:code,decoration:const InputDecoration(labelText:'Kode promo')),TextField(controller:start,decoration:const InputDecoration(labelText:'Tanggal mulai')),TextField(controller:end,decoration:const InputDecoration(labelText:'Tanggal selesai')),if((p['JENIS_PROMO']??'').toString().toUpperCase()=='SURPRISE')TextField(controller:price,decoration:const InputDecoration(labelText:'Harga paket')),TextField(controller:note,decoration:const InputDecoration(labelText:'Keterangan')),const SizedBox(height:8),...(p['items'] as List? ?? []).whereType<Map>().map((it)=>ListTile(dense:true,title:Text((it['NAMA_MENU']??'-').toString()),subtitle:Text('Qty '+(it['QTY']??0).toString()+' · '+(it['PERAN']??'').toString()+' · '+(it['JENIS_PENAWARAN']??'').toString())))]))),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Tutup'))]));
+    final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Detail promo'),content:SizedBox(width:460,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:name,decoration:const InputDecoration(labelText:'Nama promo')),TextField(controller:code,decoration:const InputDecoration(labelText:'Kode promo')),TextField(controller:start,decoration:const InputDecoration(labelText:'Tanggal mulai')),TextField(controller:end,decoration:const InputDecoration(labelText:'Tanggal selesai')),if((p['JENIS_PROMO']??'').toString().toUpperCase()=='SURPRISE')TextField(controller:price,decoration:const InputDecoration(labelText:'Harga paket')),TextField(controller:note,decoration:const InputDecoration(labelText:'Keterangan')),const SizedBox(height:8),...(p['items'] as List? ?? []).whereType<Map>().map((it)=>ListTile(dense:true,title:Text((it['NAMA_MENU']??'-').toString()),subtitle:Text('Qty '+(it['QTY']??0).toString()+' · '+(it['PERAN']??'').toString()+' · '+(it['JENIS_PENAWARAN']??'').toString())))]))),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Simpan perubahan'))]));
+    if(ok==true){try{await widget.api.call('ownerUpdatePromo',{'ownerToken':widget.ownerToken,'id':p['ID_PROMO'],'name':name.text.trim(),'code':code.text.trim().toUpperCase(),'start':start.text.trim(),'end':end.text.trim(),'packagePrice':num.tryParse(price.text.replaceAll('.',''))??0,'note':note.text.trim()});if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Promo berhasil diperbarui.')));await load();}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString().replaceFirst('Exception: ',''))));}}
     name.dispose();code.dispose();start.dispose();end.dispose();note.dispose();price.dispose();
-    if(ok==true&&mounted)await load();
   }
   Future<void> promos()async{try{final r=await widget.api.call('ownerGetPromoData',{'ownerToken':widget.ownerToken});final ps=(r['promos'] as List? ?? []).whereType<Map>().toList();if(!mounted)return;await showDialog<void>(context:context,builder:(x)=>AlertDialog(title:const Text('Promo terdaftar'),content:SizedBox(width:480,child:ps.isEmpty?const Text('Belum ada promo'):ListView(shrinkWrap:true,children:ps.map((p)=>ListTile(title:Text((p['NAMA_PROMO']??'-').toString()),subtitle:Text((p['KODE_PROMO']??'').toString()+' · '+(p['STATUS']??'').toString()),trailing:Switch(value:(p['STATUS']??'').toString().toUpperCase()=='AKTIF',onChanged:(v)async{await widget.api.call('ownerSetPromoStatus',{'ownerToken':widget.ownerToken,'id':p['ID_PROMO'],'status':v?'AKTIF':'NONAKTIF'});if(x.mounted)Navigator.pop(x);promos();}))).toList())),actions:[TextButton(onPressed:()=>Navigator.pop(x),child:const Text('Tutup'))]));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}
 
