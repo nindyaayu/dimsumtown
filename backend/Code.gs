@@ -79,16 +79,15 @@ function assertOwnerSession_(token) {
 }
 function ownerCreateOnlineOrder(token, payload) {
   assertOwnerSession_(token);
-  payload = Object.assign({}, payload || {}, {
-    type: "ONLINE",
-    platform: "OWNER MANUAL",
-    method: "Belum dibayar",
-    createdBy: "OWNER",
-    pickupMode: "NOW"
-  });
+  payload = Object.assign({}, payload || {});
+  payload.type = "ONLINE";
+  payload.platform = "OWNER MANUAL";
+  payload.createdBy = "OWNER";
+  payload.customerPhone = normalizePhoneForStorage_(payload.customerPhone);
+  if (!payload.method) payload.method = "Tunai";
+  if (!payload.pickupMode) payload.pickupMode = "QUEUE";
   return saveOrder(payload);
 }
-
 function ownerUpdateOrderStatus(token,id,status) {
   assertOwnerSession_(token); return updateOrderStatus(id,status);
 }
@@ -933,7 +932,7 @@ function findSurpriseRights(phone) {
   const q=String(phone||"").replace(/\D/g,"");
   if(q.length<8) throw new Error("Masukkan nomor WhatsApp yang valid.");
   const rows=readObjects_(getDb_().getSheetByName("HAK_SURPRISE"));
-  return rows.filter(x=>normalizePhoneKey_(x.WHATSAPP||x.NO_TELEPON)===q || normalizePhoneKey_(x.WHATSAPP||x.NO_TELEPON).endsWith(q) || q.endsWith(normalizePhoneKey_(x.WHATSAPP||x.NO_TELEPON)))
+  return rows.filter(x=>normalizePhoneKey_(x.NO_TELEPON)===q || normalizePhoneKey_(x.WHATSAPP||x.NO_TELEPON).endsWith(q) || q.endsWith(normalizePhoneKey_(x.WHATSAPP||x.NO_TELEPON)))
     .filter(x=>Number(x.SISA_HAK||0)>0 && String(x.STATUS||"AKTIF").toUpperCase()==="AKTIF")
     .map(x=>({idHak:x.ID_HAK,nama:x.NAMA_PELANGGAN,phone:x.WHATSAPP||x.NO_TELEPON,sku:x.SKU,namaMenu:x.NAMA_MENU||x.NAMA_PRODUK,sisa:Number(x.SISA_HAK),namaPromo:x.NAMA_PROMO||x.NAMA_PAKET||"Paket Surprise"}));
 }
