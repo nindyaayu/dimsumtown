@@ -1646,6 +1646,89 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
   }
 
   Future<void> promos()async{try{final r=await widget.api.call('ownerGetPromoData',{'ownerToken':widget.ownerToken});final ps=(r['promos'] as List? ?? []).whereType<Map>().toList();if(!mounted)return;await showDialog<void>(context:context,builder:(x)=>AlertDialog(title:const Text('Promo terdaftar'),content:SizedBox(width:480,child:ps.isEmpty?const Text('Belum ada promo'):ListView(shrinkWrap:true,children:ps.map((p)=>ListTile(title:Text((p['NAMA_PROMO']??'-').toString()),subtitle:Text((p['KODE_PROMO']??'').toString()+' · '+(p['STATUS']??'').toString()),trailing:Switch(value:(p['STATUS']??'').toString().toUpperCase()=='AKTIF',onChanged:(v)async{await widget.api.call('ownerSetPromoStatus',{'ownerToken':widget.ownerToken,'id':p['ID_PROMO'],'status':v?'AKTIF':'NONAKTIF'});if(x.mounted)Navigator.pop(x);promos();}))).toList())),actions:[TextButton(onPressed:()=>Navigator.pop(x),child:const Text('Tutup'))]));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}
+  Future<void> createOnlineOrder() async {
+    final customer = TextEditingController();
+    final phone = TextEditingController();
+    final address = TextEditingController();
+    final note = TextEditingController();
+    final activeMenu = menus.where((m) => (m['STATUS'] ?? '').toString().toUpperCase() == 'AKTIF').toList();
+    if (activeMenu.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Belum ada menu aktif.')));
+      return;
+    }
+    String? sku = activeMenu.first['SKU']?.toString();
+    final qty = TextEditingController(text: '1');
+    final cartItems = <Map<String, dynamic>>[];
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (dialogContext, refresh) => AlertDialog(
+          title: const Text('Tambah pesanan online'),
+          content: SizedBox(width: 520, child: SingleChildScrollView(child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(controller: customer, decoration: const InputDecoration(labelText: 'Nama pelanggan *')),
+              TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'WhatsApp *')),
+              TextField(controller: address, maxLines: 2, decoration: const InputDecoration(labelText: 'Alamat pengantaran / catatan lokasi')),
+              const Divider(),
+              DropdownButtonFormField<String>(
+                value: sku, isExpanded: true, decoration: const InputDecoration(labelText: 'Pilih menu'),
+                items: activeMenu.map((m) => DropdownMenuItem(value: m['SKU'].toString(), child: Text('${m['NAMA']} · Rp ${m['HARGA']}'))).toList(),
+                onChanged: (v) => refresh(() => sku = v),
+              ),
+              TextField(controller: qty, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Jumlah')),
+              Align(alignment: Alignment.centerRight, child: TextButton.icon(
+                onPressed: sku == null ? null : () {
+                  final q = int.tryParse(qty.text) ?? 0;
+                  if (q < 1) return;
+                  final existing = cartItems.indexWhere((x) => x['sku'] == sku);
+                  if (existing >= 0) cartItems[existing]['qty'] = (cartItems[existing]['qty'] as int) + q;
+                  else cartItems.add({'sku': sku, 'qty': q});
+                  refresh(() {});
+                },
+                icon: const Icon(Icons.add), label: const Text('Tambah ke pesanan'),
+              )),
+              ...cartItems.asMap().entries.map((entry) {
+                final item = entry.value;
+                final m = activeMenu.firstWhere((x) => x['SKU'].toString() == item['sku']);
+                return ListTile(dense: true, title: Text(m['NAMA'].toString()), subtitle: Text('Jumlah ${item['qty']}'), trailing: IconButton(
+                  icon: const Icon(Icons.delete_outline), onPressed: () => refresh(() => cartItems.removeAt(entry.key)),
+                ));
+              }),
+              TextField(controller: note, decoration: const InputDecoration(labelText: 'Catatan pesanan')),
+              const SizedBox(height: 8),
+              const Text('Pembayaran: BELUM DIBAYAR · Pesanan langsung masuk antrean kasir/produksi.', style: TextStyle(fontWeight: FontWeight.w600)),
+            ],
+          ))),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(dialogContext, false), child: const Text('Batal')),
+            FilledButton(onPressed: () => Navigator.pop(dialogContext, true), child: const Text('Simpan pesanan')),
+          ],
+        ),
+      ),
+    );
+    if (ok != true) return;
+    if (customer.text.trim().isEmpty || phone.text.trim().isEmpty || cartItems.isEmpty) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Nama, WhatsApp, dan minimal satu menu wajib diisi.')));
+      return;
+    }
+    try {
+      await widget.api.call('ownerCreateOnlineOrder', {
+        'ownerToken': widget.ownerToken,
+        'customer': customer.text.trim(),
+        'customerPhone': phone.text.trim(),
+        'customerAddress': address.text.trim(),
+        'note': note.text.trim(),
+        'items': cartItems,
+      });
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pesanan online tersimpan dengan status BELUM DIBAYAR.')));
+      await load();
+    } catch (e) {
+      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
   Future<void> runReport()async{try{final r=await widget.api.call('ownerGetReport',{'ownerToken':widget.ownerToken,'start':key(from),'end':key(to)});if(mounted)setState(()=>report=r);}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}
   Future<void> settings()async{
     final cap=TextEditingController(text:(data['config']?['capacity']??5).toString()),slot=TextEditingController(text:(data['config']?['slotMinutes']??30).toString()),a=TextEditingController(text:(data['config']?['alertBaruMinutes']??10).toString()),b=TextEditingController(text:(data['config']?['alertProsesMinutes']??30).toString()),c=TextEditingController(text:(data['config']?['alertSiapMinutes']??15).toString()),staff=TextEditingController(text:((data['staff'] as List? ?? []).join(', ')));
@@ -1661,10 +1744,20 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
       ListView(padding:const EdgeInsets.all(16),children:[Text('Dashboard Owner',style:Theme.of(context).textTheme.headlineSmall),Wrap(spacing:8,children:[_metric('Omzet hari ini',money(todays.fold<num>(0,(v,o)=>v+(num.tryParse(o['TOTAL']?.toString()??'')??0))),Icons.payments),_metric('Transaksi hari ini',todays.length.toString(),Icons.receipt),_metric('Menu',menus.length.toString(),Icons.restaurant_menu)]),const Text('Pesanan terbaru',style:TextStyle(fontWeight:FontWeight.bold)),...orders.reversed.take(25).map((o)=>ListTile(title:Text((o['ID_TRANSAKSI']??'-').toString()),subtitle:Text((o['NAMA_PELANGGAN']??'Pelanggan').toString()+' · '+(o['STATUS_PESANAN']??'-').toString()),trailing:Text(money(o['TOTAL']))) )]),
       ListView(padding:const EdgeInsets.all(16),children:[Row(children:[const Expanded(child:Text('Kelola menu',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold))),FilledButton.icon(onPressed:()=>editMenu(),icon:const Icon(Icons.add),label:const Text('Tambah'))]),...menus.map((m)=>ListTile(title:Text((m['NAMA']??'-').toString()),subtitle:Text((m['SKU']??'').toString()+' · '+(m['KATEGORI']??'').toString()+' · '+(m['STATUS']??'').toString()),trailing:IconButton(onPressed:()=>editMenu(m),icon:const Icon(Icons.edit))))]),
       ListView(padding:const EdgeInsets.all(16),children:[const Text('Kelola promo',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),const Text('Buat promo seperti paket menu, atur periode, lalu aktifkan atau nonaktifkan kapan saja.'),const SizedBox(height:12),FilledButton.icon(onPressed:createPromo,icon:const Icon(Icons.add),label:const Text('Tambah promo')),const SizedBox(height:8),OutlinedButton.icon(onPressed:promos,icon:const Icon(Icons.local_offer_outlined),label:const Text('Daftar promo & status'))]),
+      ListView(padding:const EdgeInsets.all(16),children:[
+        Row(children:[const Expanded(child:Text('Pesanan Online',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold))),FilledButton.icon(onPressed:createOnlineOrder,icon:const Icon(Icons.add),label:const Text('Tambah pesanan'))]),
+        const Text('Pesanan online yang dibuat Owner tercatat di transaksi bersama dan tidak mengganggu kasir.'),
+        ...orders.where((o)=>(o['PLATFORM']??'').toString().toUpperCase().contains('OWNER MANUAL')).toList().reversed.map((o)=>ListTile(
+          leading:const Icon(Icons.shopping_bag_outlined),
+          title:Text((o['NAMA_PELANGGAN']??'Pelanggan').toString()),
+          subtitle:Text('${o['ID_TRANSAKSI']} · ${o['STATUS_PESANAN']} · ${o['STATUS_BAYAR']}'),
+          trailing:Text(money(o['TOTAL'])),
+        )),
+      ]),
       ListView(padding:const EdgeInsets.all(16),children:[const Text('Laporan penjualan',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),ListTile(title:const Text('Tanggal mulai'),subtitle:Text(key(from)),onTap:()async{final d=await showDatePicker(context:context,initialDate:from,firstDate:DateTime(2020),lastDate:DateTime(2100));if(d!=null)setState(()=>from=d);}),ListTile(title:const Text('Tanggal akhir'),subtitle:Text(key(to)),onTap:()async{final d=await showDatePicker(context:context,initialDate:to,firstDate:from,lastDate:DateTime(2100));if(d!=null)setState(()=>to=d);}),FilledButton(onPressed:runReport,child:const Text('Tampilkan laporan')),if(report.isNotEmpty)...[_metric('Omzet',money(report['revenue']),Icons.payments),_metric('Jumlah transaksi',(report['transactionCount']??0).toString(),Icons.receipt),_metric('Lunas',(report['paidCount']??0).toString(),Icons.check_circle),Text('Status: '+(report['statusCounts']??{}).toString())]]),
       ListView(padding:const EdgeInsets.all(16),children:[const Text('Pengaturan operasional',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),const Text('Kapasitas, durasi slot, batas alarm, dan daftar petugas.'),FilledButton.icon(onPressed:settings,icon:const Icon(Icons.settings),label:const Text('Ubah pengaturan'))]),
     ];
-    return Column(children:[if(loading)const LinearProgressIndicator(),if(error!=null)Text(error!),SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[_nav('Ringkasan',0),_nav('Menu',1),_nav('Promo',2),_nav('Laporan',3),_nav('Pengaturan',4)])),Expanded(child:IndexedStack(index:tab,children:pages))]);
+    return Column(children:[if(loading)const LinearProgressIndicator(),if(error!=null)Text(error!),SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[_nav('Ringkasan',0),_nav('Menu',1),_nav('Promo',2),_nav('Pesanan Online',3),_nav('Laporan',4),_nav('Pengaturan',5)])),Expanded(child:IndexedStack(index:tab,children:pages))]);
   }
   Widget _nav(String t,int i)=>TextButton(onPressed:()=>setState(()=>tab=i),child:Text(t,style:TextStyle(fontWeight:tab==i?FontWeight.bold:FontWeight.normal)));
   Widget _metric(String t,String v,IconData icon)=>SizedBox(width:160,height:105,child:Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Icon(icon),Text(v,style:const TextStyle(fontWeight:FontWeight.bold)),Text(t)]))));
