@@ -16,7 +16,6 @@ const String _soundEnabledKey = 'dimsumtown_sound_enabled';
 class PosSound {
   PosSound._();
   static bool enabled = true;
-  static bool _unlocked = false;
   static bool _busy = false;
 
   static Future<void> loadSetting() async {
@@ -33,17 +32,8 @@ class PosSound {
       await prefs.setBool(_soundEnabledKey, value);
     } catch (_) {}
     if (value) {
-      unlock();
       play('tap');
     }
-  }
-
-  static void unlock() {
-    if (_unlocked) return;
-    try {
-      SystemSound.play(SystemSoundType.click);
-      _unlocked = true;
-    } catch (_) {}
   }
 
   static void play(String kind) {
@@ -173,7 +163,7 @@ class _PosHomeState extends State<PosHome> {
   @override
   void initState() {
     super.initState();
-    PosSound.loadSetting();
+    PosSound.loadSetting().then((_) { if (mounted) setState(() {}); });
     _loadLocal();
     _startOrderAlarm();
   }
@@ -458,7 +448,8 @@ class _PosHomeState extends State<PosHome> {
       }).toList()).whereType<Map>().toList();
       if (!mounted) return;
       setState(() { cart.clear(); selectedPromoId = null; });
-      _showReceiptPreview(
+      PosSound.play('success');
+       _showReceiptPreview(
         transactionId: txId,
         customer: customer.text.trim().isEmpty ? 'Pelanggan umum' : customer.text.trim(),
         note: note.text.trim(),
@@ -712,16 +703,6 @@ class _PosHomeState extends State<PosHome> {
             ),
           ],
         ),
-      ),
-        selectedIndex: selectedTab,
-        onDestinationSelected: (index) => setState(() => selectedTab = index),
-        destinations: [
-          const NavigationDestination(icon: Icon(Icons.point_of_sale_outlined), selectedIcon: Icon(Icons.point_of_sale), label: 'Kasir'),
-          const NavigationDestination(icon: Icon(Icons.receipt_long_outlined), selectedIcon: Icon(Icons.receipt_long), label: 'Pesanan'),
-          const NavigationDestination(icon: Icon(Icons.search_outlined), selectedIcon: Icon(Icons.search), label: 'Cari Hak'),
-          if (isOwner)
-            const NavigationDestination(icon: Icon(Icons.dashboard_outlined), selectedIcon: Icon(Icons.dashboard), label: 'Owner'),
-        ],
       ),
     );
   }
