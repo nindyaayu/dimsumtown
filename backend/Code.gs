@@ -1,3 +1,9 @@
+function normalizePhoneKey_(value) {
+  let digits=String(value||"").replace(/\\D/g,"");
+  if(digits.startsWith("0")) digits="62"+digits.slice(1);
+  else if(digits.startsWith("8")) digits="62"+digits;
+  return digits;
+}
 const SPREADSHEET_ID = "1Pmiquz5l3hipxgM-MoqAfEixCA7nNSQFLzqO-WQBOTs";
 const TZ = "Asia/Jakarta";
 
@@ -988,4 +994,22 @@ function getOwnerReport(ownerToken, startDate, endDate) {
     counts[status] = (counts[status] || 0) + 1;
   });
   return {start: start, end: end, transactionCount: rows.length, paidCount: paid.length, revenue: revenue, statusCounts: counts, orders: rows};
+}
+
+function ownerGetPromoRights(token) {
+  assertOwnerSession_(token);
+  const sh=getDb_().getSheetByName("HAK_PROMO");
+  if(!sh) return [];
+  const rows=readObjects_(sh);
+  const groups={};
+  rows.forEach(x=>{
+    const id=String(x.ID_PEMBELIAN||"");
+    if(!id)return;
+    if(!groups[id])groups[id]={idPembelian:id,nama:x.NAMA_PELANGGAN,phone:x.NO_TELEPON,namaPromo:x.NAMA_PROMO,kodePromo:x.KODE_PROMO,dibuatPada:x.DIBUAT_PADA,items:[],sisa:0,status:"HABIS"};
+    const sisa=Number(x.SISA_HAK)||0;
+    groups[id].sisa+=sisa;
+    if(sisa>0)groups[id].status="AKTIF";
+    groups[id].items.push({namaMenu:x.NAMA_MENU,qtyAwal:Number(x.QTY_AWAL)||0,terpakai:Number(x.QTY_TERPAKAI)||0,sisa:sisa});
+  });
+  return Object.keys(groups).map(k=>groups[k]).sort((x,y)=>String(y.dibuatPada).localeCompare(String(x.dibuatPada)));
 }
