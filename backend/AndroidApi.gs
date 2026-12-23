@@ -39,6 +39,9 @@ function doPost(e) {
       case "ownerSetPromoStatus":
         result = setPromoStatus(String(payload.id || ""), String(payload.status || ""), String(payload.ownerToken || ""));
         break;
+      case "ownerCreateOnlineOrder":
+        result = ownerCreateOnlineOrder(String(payload.ownerToken || ""), payload);
+        break;
       case "ownerUpdateOrderStatus":
         result = ownerUpdateOrderStatus(String(payload.ownerToken || ""), String(payload.id || ""), String(payload.status || ""));
         break;
