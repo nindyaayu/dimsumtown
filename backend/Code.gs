@@ -644,7 +644,10 @@ function ownerKeepPromo(token,payload) {
 function findPromoRights(phone) {
   const q=normalizePhoneKey_(phone);
   if(q.length<8) throw new Error("Masukkan nomor telepon/WhatsApp yang valid.");
-  const rows=readObjects_(getDb_().getSheetByName("HAK_PROMO"));
+  const ss=getDb_();
+  let sh=ss.getSheetByName("HAK_PROMO");
+  if(!sh){sh=ss.insertSheet("HAK_PROMO");sh.getRange(1,1,1,SHEETS.HAK_PROMO.length).setValues([SHEETS.HAK_PROMO]);sh.setFrozenRows(1);}
+  const rows=readObjects_(sh);
   const matches=rows.filter(x=>{const p=normalizePhoneKey_(x.NO_TELEPON);return p===q||p.endsWith(q)||q.endsWith(p);})
     .filter(x=>Number(x.SISA_HAK||0)>0 && String(x.STATUS||"").toUpperCase()==="AKTIF");
   const groups={};
