@@ -548,7 +548,7 @@ function saveCashierOrder(payload) {
         const now=new Date(), id=nextOrderId_(), change=Math.max(0,received-price);
         const customer=String(payload.customer||"Pelanggan Surprise").trim();
         const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"OFFLINE",PLATFORM:"KASIR",KODE_PESANAN:id,NAMA_PELANGGAN:customer,NO_TELEPON:phone,SUBTOTAL:price,DISKON:0,TOTAL:price,METODE_BAYAR:method,STATUS_BAYAR:"SUDAH DIBAYAR",STATUS_PESANAN:"DISIMPAN",CATATAN:"PEMBELIAN PAKET SURPRISE · HAK DISIMPAN",DIBUAT_OLEH:String(payload.createdBy).trim(),MODE_PENGERJAAN:"KEEP_SURPRISE",UANG_DITERIMA:received,KEMBALIAN:change,KODE_PROMO:promo.KODE_PROMO||"",NAMA_PROMO:promo.NAMA_PROMO||""};
-        const th=txSh.getRange(1,1,1,txSh.getLastColumn()).getValues()[0].map(String);txSh.appendRow(th.map(h=>tx[h]!==undefined?tx[h]:""));
+        const th=txSh.getRange(1,1,1,txSh.getLastColumn()).getValues()[0].map(String);formatPhoneColumnAsText_(txSh);txSh.appendRow(th.map(h=>tx[h]!==undefined?tx[h]:""));
         const detailHeaders=detailSh.getRange(1,1,1,detailSh.getLastColumn()).getValues()[0].map(String);
         const rightRows=[];
         sourceItems.forEach((it,i)=>{
@@ -642,11 +642,11 @@ function ownerKeepPromo(token,payload) {
     const now=new Date(),id=nextOrderId_(),change=Math.max(0,received-total);
     const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"OFFLINE",PLATFORM:"OWNER KEEP PROMO",KODE_PESANAN:id,NAMA_PELANGGAN:customer,NO_TELEPON:phone,SUBTOTAL:total,DISKON:0,TOTAL:total,METODE_BAYAR:method,STATUS_BAYAR:"SUDAH DIBAYAR",STATUS_PESANAN:"DISIMPAN",CATATAN:"KEEP PROMO · HAK DISIMPAN UNTUK DIKLAIM DI KASIR",DIBUAT_OLEH:staff,MODE_PENGERJAAN:"KEEP_PROMO",UANG_DITERIMA:received,KEMBALIAN:change,KODE_PROMO:promo.KODE_PROMO||"",NAMA_PROMO:promo.NAMA_PROMO||""};
     const txSh=ss.getSheetByName("TRANSAKSI"), th=txSh.getRange(1,1,1,txSh.getLastColumn()).getValues()[0].map(String);
+    formatPhoneColumnAsText_(txSh);
     txSh.appendRow(th.map(h=>tx[h]!==undefined?tx[h]:""));
     const detailSh=ss.getSheetByName("DETAIL_TRANSAKSI"), dh=detailSh.getRange(1,1,1,detailSh.getLastColumn()).getValues()[0].map(String);
     const dr=items.map((it,i)=>{const o={ID_DETAIL:id+"-"+(i+1),ID_TRANSAKSI:id,SKU:it.sku,NAMA_PRODUK:it.name,HARGA:it.price,QTY:it.qty,CATATAN:"KEEP PROMO "+promo.KODE_PROMO,TOTAL_BARIS:it.line};return dh.map(h=>o[h]!==undefined?o[h]:"");});
     if(dr.length)detailSh.getRange(detailSh.getLastRow()+1,1,dr.length,dh.length).setValues(dr);
-    let hakPromoSh=ss.getSheetByName("HAK_PROMO");if(!hakPromoSh){hakPromoSh=ss.insertSheet("HAK_PROMO");hakPromoSh.getRange(1,1,1,SHEETS.HAK_PROMO.length).setValues([SHEETS.HAK_PROMO]);hakPromoSh.setFrozenRows(1);}
     appendObjectsBatch_("HAK_PROMO",items.map(it=>({ID_HAK:"HP-"+Utilities.getUuid().replace(/-/g,"").slice(0,10).toUpperCase(),ID_PEMBELIAN:id,ID_PROMO:promo.ID_PROMO,KODE_PROMO:promo.KODE_PROMO,NAMA_PROMO:promo.NAMA_PROMO,NAMA_PELANGGAN:customer,NO_TELEPON:phone,SKU:it.sku,NAMA_MENU:it.name,HARGA_SATUAN:it.price,QTY_AWAL:it.qty,QTY_TERPAKAI:0,SISA_HAK:it.qty,STATUS:"AKTIF",DIBUAT_PADA:now,ID_PENGAMBILAN:""})));
     appendObject_("PEMBAYARAN",{ID_PEMBAYARAN:"BYR-"+Utilities.getUuid().slice(0,8),ID_TRANSAKSI:id,WAKTU:now,METODE:method,NOMINAL:total,STATUS:"SUDAH DIBAYAR",UANG_DITERIMA:received,KEMBALIAN:change});
     log_("KEEP PROMO DIBUAT",id,customer+" · "+phone+" · "+promo.KODE_PROMO);
@@ -826,6 +826,13 @@ function normalizeOrder_(o) {
     TANGGAL_AMBIL:String(o.TANGGAL_AMBIL||"").trim(),
     WAKTU_AMBIL:String(o.WAKTU_AMBIL||"").trim()
   });
+}
+
+function formatPhoneColumnAsText_(sh) {
+  if(!sh) return;
+  const headers=sh.getRange(1,1,1,sh.getLastColumn()).getValues()[0].map(String);
+  const col=headers.indexOf("NO_TELEPON")+1;
+  if(col) sh.getRange(1,col,sh.getMaxRows(),1).setNumberFormat("@");
 }
 
 function appendObjectsBatch_(sheetName, objects) {
