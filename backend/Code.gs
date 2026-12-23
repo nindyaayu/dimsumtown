@@ -641,7 +641,7 @@ function ownerKeepPromo(token,payload) {
     const received=method.toLowerCase()==="tunai"?Number(payload.amountReceived):total;
     if(!Number.isFinite(received)||received<total) throw new Error("Pembayaran kurang dari total promo.");
     const now=new Date(),id=nextOrderId_(),change=Math.max(0,received-total);
-    const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"OFFLINE",PLATFORM:"OWNER KEEP PROMO",KODE_PESANAN:id,NAMA_PELANGGAN:customer,NO_TELEPON:phone,SUBTOTAL:total,DISKON:0,TOTAL:total,METODE_BAYAR:method,STATUS_BAYAR:"SUDAH DIBAYAR",STATUS_PESANAN:"DISIMPAN",CATATAN:"KEEP PROMO · HAK DISIMPAN UNTUK DIKLAIM DI KASIR",DIBUAT_OLEH:staff,MODE_PENGERJAAN:"KEEP_PROMO",UANG_DITERIMA:received,KEMBALIAN:change,KODE_PROMO:promo.KODE_PROMO||"",NAMA_PROMO:promo.NAMA_PROMO||""};
+    const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"OFFLINE",PLATFORM:"OWNER KEEP PROMO",KODE_PESANAN:id,NAMA_PELANGGAN:customer,NO_TELEPON:phone,SUBTOTAL:total,DISKON:0,TOTAL:total,METODE_BAYAR:method,STATUS_BAYAR:"SUDAH DIBAYAR",STATUS_PESANAN:"DISIMPAN",CATATAN:"KEEP "+(isSurprise?"SURPRISE":"PROMO")+" · HAK DISIMPAN UNTUK DIJADWALKAN DI KASIR",DIBUAT_OLEH:staff,MODE_PENGERJAAN:"KEEP_PROMO",UANG_DITERIMA:received,KEMBALIAN:change,KODE_PROMO:promo.KODE_PROMO||"",NAMA_PROMO:promo.NAMA_PROMO||""};
     const txSh=ss.getSheetByName("TRANSAKSI"), th=txSh.getRange(1,1,1,txSh.getLastColumn()).getValues()[0].map(String);
     formatPhoneColumnAsText_(txSh);
     txSh.appendRow(th.map(h=>tx[h]!==undefined?tx[h]:""));
