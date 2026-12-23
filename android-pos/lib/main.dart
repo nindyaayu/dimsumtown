@@ -1802,7 +1802,6 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
       ]))),actions:[TextButton(onPressed:()=>Navigator.pop(dc,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(dc,true),child:const Text('Simpan pesanan'))]);
     }));
     if(ok!=true)return;
-    final promo=selectedPromo();
     if(customer.text.trim().isEmpty||phone.text.trim().isEmpty||(pickupMode!='KEEP'&&address.text.trim().isEmpty)||(pickupMode=='KEEP'&&promoId==null)||((cartItems.isEmpty&&promoId==null))){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Lengkapi nama, WhatsApp, alamat, serta menu atau promo. KEEP wajib memilih promo.')));return;}
     try{
       if(pickupMode=='KEEP'){
