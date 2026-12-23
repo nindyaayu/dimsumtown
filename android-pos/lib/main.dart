@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:share_plus/share_plus.dart';
 import 'services/api_service.dart';
 import 'services/printer_service.dart';
 
@@ -48,6 +49,8 @@ class _PosHomeState extends State<PosHome> {
   String? error;
   int selectedTab = 0;
   Timer? _orderAlarmTimer;
+  Timer? _beepTimer;
+  bool _isAlarmRinging = false;
   final Set<String> _knownNewOrderIds = {};
   final Set<String> _warnedOverdue = {};
   bool _firstAlarmSnapshot = true;
@@ -65,6 +68,7 @@ class _PosHomeState extends State<PosHome> {
   @override
   void dispose() {
     _orderAlarmTimer?.cancel();
+    _beepTimer?.cancel();
     super.dispose();
   }
 
@@ -97,6 +101,7 @@ class _PosHomeState extends State<PosHome> {
       final now = DateTime.now();
       final cfg = data['config'] is Map ? Map<String, dynamic>.from(data['config']) : <String, dynamic>{};
       final overdue = <String>[];
+      final activeOverdue = <String>[];
       for (final order in rows) {
         final id = (order['ID_TRANSAKSI'] ?? '').toString();
         final status = (order['STATUS_PESANAN'] ?? 'BARU').toString().toUpperCase();
@@ -105,10 +110,28 @@ class _PosHomeState extends State<PosHome> {
         if (id.isEmpty || stamp == null || limit == 0) continue;
         final elapsed = now.difference(stamp).inMinutes;
         final key = '$id|$status';
-        if (elapsed >= limit && !_warnedOverdue.contains(key)) {
-          _warnedOverdue.add(key);
-          overdue.add('$id ($status ${elapsed} menit)');
+        if (elapsed >= limit) {
+          activeOverdue.add('$id ($status ${elapsed} menit)');
+          if (!_warnedOverdue.contains(key)) {
+            _warnedOverdue.add(key);
+            overdue.add('$id ($status ${elapsed} menit)');
+          }
         }
+      }
+      if (activeOverdue.isNotEmpty) {
+        if (!_isAlarmRinging) {
+          _isAlarmRinging = true;
+          SystemSound.play(SystemSoundType.alert);
+          _beepTimer?.cancel();
+          _beepTimer = Timer.periodic(const Duration(milliseconds: 1300), (_) {
+            if (mounted && _isAlarmRinging) SystemSound.play(SystemSoundType.alert);
+          });
+        }
+      } else {
+        _isAlarmRinging = false;
+        _beepTimer?.cancel();
+        _beepTimer = null;
+        _warnedOverdue.clear();
       }
       if (_warnedOverdue.length > 500) _warnedOverdue.clear();
       if (((!suppressInitialNewOrderAlert && fresh.isNotEmpty) || overdue.isNotEmpty) && mounted) {
@@ -444,6 +467,11 @@ class _PosHomeState extends State<PosHome> {
           ),
         ),
         actions: [
+          TextButton.icon(
+            onPressed: () => Share.share(_receiptShareText(transactionId, customer, note, items, total, paid, change, method, staffName), subject: 'Struk DIMSUMTOWN $transactionId'),
+            icon: const Icon(Icons.share),
+            label: const Text('Bagikan'),
+          ),
           TextButton(onPressed: () => Navigator.pop(dialogContext), child: const Text('Tutup')),
           FilledButton.icon(
             onPressed: () async {
@@ -463,6 +491,17 @@ class _PosHomeState extends State<PosHome> {
     );
   }
 
+  String _receiptShareText(String transactionId, String customer, String note, List<Map> items, num total, num paid, num change, String method, String staffName) {
+    final lines = <String>[
+      outlet, 'STRUK PEMBELIAN', 'No: $transactionId', 'Pelanggan: $customer', 'Kasir: $staffName',
+      if (note.isNotEmpty) 'Catatan: $note',
+      '------------------------------',
+      ...items.map((item) => '${item['NAMA_PRODUK'] ?? item['NAMA'] ?? 'Menu'} x${item['QTY'] ?? item['qty'] ?? 1}  Rp ${(num.tryParse((item['TOTAL_BARIS'] ?? 0).toString()) ?? 0).toStringAsFixed(0)}'),
+      '------------------------------', 'TOTAL: Rp ${total.toStringAsFixed(0)}', 'DIBAYAR: Rp ${paid.toStringAsFixed(0)}',
+      'KEMBALIAN: Rp ${change.toStringAsFixed(0)}', 'Metode: $method', 'Terima kasih telah berbelanja di $outlet.'
+    ];
+    return lines.join('\\n');
+  }
   Widget _receiptLine(String label, num value) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 2),
     child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
