@@ -1470,93 +1470,45 @@ class OwnerDashboardPage extends StatefulWidget {
 }
 
 class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
-  bool loading = true;
+  bool loading=true, saving=false;
   String? error;
-  Map<String, dynamic> data = {};
-
-  @override
-  void initState() {
-    super.initState();
-    _load();
+  Map<String,dynamic> data={};
+  int tab=0;
+  Map<String,dynamic> report={};
+  DateTime from=DateTime.now(), to=DateTime.now();
+  @override void initState(){super.initState();load();}
+  String key(DateTime d)=>d.year.toString().padLeft(4,'0')+'-'+d.month.toString().padLeft(2,'0')+'-'+d.day.toString().padLeft(2,'0');
+  String money(dynamic v)=>'Rp '+(num.tryParse(v?.toString()??'')??0).toStringAsFixed(0);
+  List<Map> get menus=>(data['menuAll'] as List? ?? []).whereType<Map>().toList();
+  Future<void> load()async{setState(()=>loading=true);try{final r=await widget.api.call('getOwnerData',{'ownerToken':widget.ownerToken});if(mounted)setState(()=>data=r);}catch(e){if(mounted)setState(()=>error=e.toString());}finally{if(mounted)setState(()=>loading=false);}}
+  Future<void> editMenu([Map? m])async{
+    final n=TextEditingController(text:(m?['NAMA']??'').toString()),p=TextEditingController(text:(m?['HARGA']??'').toString()),c=TextEditingController(text:(m?['KATEGORI']??'Dimsum').toString());
+    String st=(m?['STATUS']??'AKTIF').toString().toUpperCase();
+    final ok=await showDialog<bool>(context:context,builder:(x)=>StatefulBuilder(builder:(x,refresh)=>AlertDialog(title:Text(m==null?'Tambah menu':'Edit menu'),content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:n,decoration:const InputDecoration(labelText:'Nama')),TextField(controller:p,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Harga')),TextField(controller:c,decoration:const InputDecoration(labelText:'Kategori')),DropdownButton<String>(value:st,items:const [DropdownMenuItem(value:'AKTIF',child:Text('Aktif')),DropdownMenuItem(value:'NONAKTIF',child:Text('Nonaktif'))],onChanged:(v)=>refresh(()=>st=v??'AKTIF'))]),actions:[TextButton(onPressed:()=>Navigator.pop(x,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(x,true),child:const Text('Simpan'))])));
+    if(ok!=true)return;
+    try{await widget.api.call('ownerSaveMenu',{'ownerToken':widget.ownerToken,'sku':m?['SKU']??'','name':n.text,'price':num.tryParse(p.text.replaceAll('.',''))??-1,'category':c.text,'status':st});await load();}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
   }
-
-  Future<void> _load() async {
-    setState(() { loading = true; error = null; });
-    try {
-      final result = await widget.api.call('getOwnerData', {'ownerToken': widget.ownerToken});
-      if (!mounted) return;
-      setState(() { data = result; loading = false; });
-    } catch (e) {
-      if (mounted) setState(() { error = e.toString().replaceFirst('Exception: ', ''); loading = false; });
-    }
+  Future<void> promos()async{try{final r=await widget.api.call('ownerGetPromoData',{'ownerToken':widget.ownerToken});final ps=(r['promos'] as List? ?? []).whereType<Map>().toList();if(!mounted)return;await showDialog<void>(context:context,builder:(x)=>AlertDialog(title:const Text('Promo terdaftar'),content:SizedBox(width:480,child:ps.isEmpty?const Text('Belum ada promo'):ListView(shrinkWrap:true,children:ps.map((p)=>ListTile(title:Text((p['NAMA_PROMO']??'-').toString()),subtitle:Text((p['KODE_PROMO']??'').toString()+' · '+(p['STATUS']??'').toString()),trailing:Switch(value:(p['STATUS']??'').toString().toUpperCase()=='AKTIF',onChanged:(v)async{await widget.api.call('ownerSetPromoStatus',{'ownerToken':widget.ownerToken,'id':p['ID_PROMO'],'status':v?'AKTIF':'NONAKTIF'});if(x.mounted)Navigator.pop(x);promos();}))).toList())),actions:[TextButton(onPressed:()=>Navigator.pop(x),child:const Text('Tutup'))]));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}
+  Future<void> runReport()async{try{final r=await widget.api.call('ownerGetReport',{'ownerToken':widget.ownerToken,'start':key(from),'end':key(to)});if(mounted)setState(()=>report=r);}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}
+  Future<void> settings()async{
+    final cap=TextEditingController(text:(data['config']?['capacity']??5).toString()),slot=TextEditingController(text:(data['config']?['slotMinutes']??30).toString()),a=TextEditingController(text:(data['config']?['alertBaruMinutes']??10).toString()),b=TextEditingController(text:(data['config']?['alertProsesMinutes']??30).toString()),c=TextEditingController(text:(data['config']?['alertSiapMinutes']??15).toString()),staff=TextEditingController(text:((data['staff'] as List? ?? []).join(', ')));
+    final ok=await showDialog<bool>(context:context,builder:(x)=>AlertDialog(title:const Text('Pengaturan operasional'),content:SizedBox(width:440,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:cap,decoration:const InputDecoration(labelText:'Kapasitas slot')),TextField(controller:slot,decoration:const InputDecoration(labelText:'Durasi slot 15/30/60 menit')),TextField(controller:a,decoration:const InputDecoration(labelText:'Alarm BARU (menit)')),TextField(controller:b,decoration:const InputDecoration(labelText:'Alarm DIPROSES (menit)')),TextField(controller:c,decoration:const InputDecoration(labelText:'Alarm SIAP DIAMBIL (menit)')),TextField(controller:staff,decoration:const InputDecoration(labelText:'Petugas (pisahkan koma)'))]))),actions:[TextButton(onPressed:()=>Navigator.pop(x,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(x,true),child:const Text('Simpan'))]));
+    if(ok!=true)return;
+    try{await widget.api.call('ownerSaveSettings',{'ownerToken':widget.ownerToken,'capacity':int.tryParse(cap.text),'slotMinutes':int.tryParse(slot.text),'alertBaruMinutes':int.tryParse(a.text),'alertProsesMinutes':int.tryParse(b.text),'alertSiapMinutes':int.tryParse(c.text),'staff':staff.text.split(',').map((x)=>x.trim()).where((x)=>x.isNotEmpty).toList()});await load();}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
   }
-
-  String money(dynamic v) => 'Rp ${(num.tryParse(v?.toString() ?? '') ?? 0).toStringAsFixed(0)}';
-
-  @override
-  Widget build(BuildContext context) {
-    final orders = (data['orders'] as List? ?? []).whereType<Map>().toList();
-    final menu = (data['menuAll'] as List? ?? []).whereType<Map>().toList();
-    final now = DateTime.now();
-    final todayOrders = orders.where((o) {
-      final d = DateTime.tryParse((o['WAKTU'] ?? '').toString());
-      return d != null && d.year == now.year && d.month == now.month && d.day == now.day;
-    }).toList();
-    final revenue = todayOrders.fold<num>(0, (s, o) => s + (num.tryParse(o['TOTAL']?.toString() ?? '') ?? 0));
-    final completed = todayOrders.where((o) => (o['STATUS_PESANAN'] ?? '').toString().toUpperCase() == 'SELESAI').length;
-    final pending = todayOrders.where((o) => (o['STATUS_PESANAN'] ?? '').toString().toUpperCase() != 'SELESAI').length;
-    return RefreshIndicator(
-      onRefresh: _load,
-      child: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Row(children: [
-            const Expanded(child: Text('Dashboard Owner', style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900))),
-            IconButton(onPressed: loading ? null : _load, icon: const Icon(Icons.refresh)),
-          ]),
-          if (loading) const LinearProgressIndicator(),
-          if (error != null) Card(child: Padding(padding: const EdgeInsets.all(14), child: Text(error!))),
-          const SizedBox(height: 8),
-          if (error == null) ...[
-            GridView.count(
-              crossAxisCount: MediaQuery.sizeOf(context).width > 700 ? 4 : 2,
-              shrinkWrap: true,
-              physics: const NeverScrollableScrollPhysics(),
-              mainAxisSpacing: 10,
-              crossAxisSpacing: 10,
-              childAspectRatio: 1.65,
-              children: [
-                _metric('Omzet hari ini', money(revenue), Icons.payments_outlined),
-                _metric('Transaksi hari ini', '${todayOrders.length}', Icons.receipt_long_outlined),
-                _metric('Selesai', '$completed', Icons.check_circle_outline),
-                _metric('Perlu diproses', '$pending', Icons.pending_actions),
-                _metric('Menu terdaftar', '${menu.length}', Icons.restaurant_menu),
-              ],
-            ),
-            const SizedBox(height: 16),
-            const Text('Pesanan terbaru', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 8),
-            ...orders.reversed.take(20).map((o) => Card(
-              child: ListTile(
-                title: Text((o['ID_TRANSAKSI'] ?? '-').toString(), style: const TextStyle(fontWeight: FontWeight.w700)),
-                subtitle: Text('${o['NAMA_PELANGGAN'] ?? 'Pelanggan'} · ${o['STATUS_PESANAN'] ?? '-'} · ${o['PLATFORM'] ?? '-'}'),
-                trailing: Text(money(o['TOTAL'])),
-              ),
-            )),
-          ],
-        ],
-      ),
-    );
+  @override Widget build(BuildContext context){
+    final orders=(data['orders'] as List? ?? []).whereType<Map>().toList();
+    final today=DateTime.now();
+    final todays=orders.where((o){final d=DateTime.tryParse((o['WAKTU']??'').toString());return d!=null&&d.year==today.year&&d.month==today.month&&d.day==today.day;}).toList();
+    final pages=<Widget>[
+      ListView(padding:const EdgeInsets.all(16),children:[Text('Dashboard Owner',style:Theme.of(context).textTheme.headlineSmall),Wrap(spacing:8,children:[_metric('Omzet hari ini',money(todays.fold<num>(0,(v,o)=>v+(num.tryParse(o['TOTAL']?.toString()??'')??0))),Icons.payments),_metric('Transaksi hari ini',todays.length.toString(),Icons.receipt),_metric('Menu',menus.length.toString(),Icons.restaurant_menu)]),const Text('Pesanan terbaru',style:TextStyle(fontWeight:FontWeight.bold)),...orders.reversed.take(25).map((o)=>ListTile(title:Text((o['ID_TRANSAKSI']??'-').toString()),subtitle:Text((o['NAMA_PELANGGAN']??'Pelanggan').toString()+' · '+(o['STATUS_PESANAN']??'-').toString()),trailing:Text(money(o['TOTAL']))) )]),
+      ListView(padding:const EdgeInsets.all(16),children:[Row(children:[const Expanded(child:Text('Kelola menu',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold))),FilledButton.icon(onPressed:()=>editMenu(),icon:const Icon(Icons.add),label:const Text('Tambah'))]),...menus.map((m)=>ListTile(title:Text((m['NAMA']??'-').toString()),subtitle:Text((m['SKU']??'').toString()+' · '+(m['KATEGORI']??'').toString()+' · '+(m['STATUS']??'').toString()),trailing:IconButton(onPressed:()=>editMenu(m),icon:const Icon(Icons.edit))))]),
+      ListView(padding:const EdgeInsets.all(16),children:[const Text('Kelola promo',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),const Text('Lihat dan aktifkan/nonaktifkan promo yang sudah dibuat.'),const SizedBox(height:12),FilledButton.icon(onPressed:promos,icon:const Icon(Icons.local_offer),label:const Text('Buka daftar promo'))]),
+      ListView(padding:const EdgeInsets.all(16),children:[const Text('Laporan penjualan',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),ListTile(title:const Text('Tanggal mulai'),subtitle:Text(key(from)),onTap:()async{final d=await showDatePicker(context:context,initialDate:from,firstDate:DateTime(2020),lastDate:DateTime(2100));if(d!=null)setState(()=>from=d);}),ListTile(title:const Text('Tanggal akhir'),subtitle:Text(key(to)),onTap:()async{final d=await showDatePicker(context:context,initialDate:to,firstDate:from,lastDate:DateTime(2100));if(d!=null)setState(()=>to=d);}),FilledButton(onPressed:runReport,child:const Text('Tampilkan laporan')),if(report.isNotEmpty)...[_metric('Omzet',money(report['revenue']),Icons.payments),_metric('Jumlah transaksi',(report['transactionCount']??0).toString(),Icons.receipt),_metric('Lunas',(report['paidCount']??0).toString(),Icons.check_circle),Text('Status: '+(report['statusCounts']??{}).toString())]]),
+      ListView(padding:const EdgeInsets.all(16),children:[const Text('Pengaturan operasional',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),const Text('Kapasitas, durasi slot, batas alarm, dan daftar petugas.'),FilledButton.icon(onPressed:settings,icon:const Icon(Icons.settings),label:const Text('Ubah pengaturan'))]),
+    ];
+    return Column(children:[if(loading)const LinearProgressIndicator(),if(error!=null)Text(error!),SingleChildScrollView(scrollDirection:Axis.horizontal,child:Row(children:[_nav('Ringkasan',0),_nav('Menu',1),_nav('Promo',2),_nav('Laporan',3),_nav('Pengaturan',4)])),Expanded(child:IndexedStack(index:tab,children:pages))]);
   }
-
-  Widget _metric(String label, String value, IconData icon) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(12),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.start, mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-        Icon(icon, color: const Color(0xFFB4532A)),
-        Text(value, style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w900)),
-        Text(label, style: const TextStyle(fontSize: 11, color: Colors.black54)),
-      ]),
-    ),
-  );
+  Widget _nav(String t,int i)=>TextButton(onPressed:()=>setState(()=>tab=i),child:Text(t,style:TextStyle(fontWeight:tab==i?FontWeight.bold:FontWeight.normal)));
+  Widget _metric(String t,String v,IconData icon)=>SizedBox(width:160,height:105,child:Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Icon(icon),Text(v,style:const TextStyle(fontWeight:FontWeight.bold)),Text(t)]))));
 }
