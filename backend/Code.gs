@@ -1191,9 +1191,6 @@ function schedulePromoPickup(payload) {
       DIKONFIRMASI_OLEH:String(payload.staff||"Kasir"),DIBUAT_PADA:now,
       PETUGAS:String(payload.staff||"Kasir"),ID_TRANSAKSI:id,CATATAN:jenis+" H-1"
     });
-    if(findRow_(sh,"ID_PENGAMBILAN",pickupId)===0 &&
-       sh.getRange(1,1,1,sh.getLastColumn()).getValues()[0].map(String).includes("ID_PENGAMBILAN"))
-      setCellByHeader_(sh,row,"ID_PENGAMBILAN",pickupId);
     log_("JADWAL HAK "+jenis+" DIBUAT",id,customer+" · "+qty+" · "+date+" "+time);
     return {ok:true,id:id,message:"Pengambilan hak "+jenis+" masuk Pesanan Terjadwal."};
   } finally { lock.releaseLock(); }
