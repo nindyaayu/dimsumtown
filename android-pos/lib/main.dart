@@ -267,33 +267,6 @@ class _PosHomeState extends State<PosHome> {
   }
 
 
-  Future<void> _findPromoRights() async {
-    final phone=TextEditingController();
-    await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
-      title:const Text('Cari Hak Promo'),
-      content:SizedBox(width:440,child:TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'Nomor telepon / WhatsApp pelanggan'))),
-      actions:[
-        TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Tutup')),
-        FilledButton(onPressed:()async{
-          try{
-            final r=await api.call('findPromoRights',{'phone':phone.text});
-            final rows=(r['rights'] as List? ?? r['value'] as List? ?? []).whereType<Map>().toList();
-            if(!mounted)return;
-            Navigator.pop(ctx);
-            if(rows.isEmpty){_message('Hak promo aktif tidak ditemukan.');return;}
-            await showDialog<void>(context:context,builder:(d)=>AlertDialog(title:const Text('Hak promo tersedia'),content:SizedBox(width:440,child:ListView(shrinkWrap:true,children:rows.map((g){
-              final items=(g['items'] as List? ?? []).whereType<Map>().map((it)=>(it['namaMenu'].toString()+' · sisa '+it['sisa'].toString())).join('\\n');
-              return Card(child:ListTile(title:Text(g['namaPromo'].toString()),subtitle:Text(g['nama'].toString()+' · '+g['phone'].toString()+'\\n'+items),isThreeLine:true,trailing:IconButton(icon:const Icon(Icons.check_circle_outline),onPressed:()async{
-                try{final result=await api.call('claimPromoRights',{'idPembelian':g['idPembelian'],'staff':selectedStaff.isEmpty?'Kasir':selectedStaff});if(d.mounted)Navigator.pop(d);if(mounted)_message('Hak berhasil diklaim. Pesanan '+result['id'].toString()+' masuk antrean.');}
-                catch(e){if(mounted)_message(e.toString());}
-              })));
-            }).toList())),actions:[TextButton(onPressed:()=>Navigator.pop(d),child:const Text('Tutup'))]));
-          }catch(e){if(mounted)_message(e.toString().replaceFirst('Exception: ',''));}
-        },child:const Text('Cari')),
-      ],
-    ));
-  }
-
   Future<void> _checkout() async {
     if (cart.isEmpty && selectedPromo == null) return;
     if (selectedStaff.isEmpty) {
@@ -541,17 +514,6 @@ class _PosHomeState extends State<PosHome> {
     );
   }
 
-  String _receiptShareText(String transactionId, String customer, String note, List<Map> items, num total, num paid, num change, String method, String staffName) {
-    final lines = <String>[
-      outlet, 'STRUK PEMBELIAN', 'No: $transactionId', 'Pelanggan: $customer', 'Kasir: $staffName',
-      if (note.isNotEmpty) 'Catatan: $note',
-      '------------------------------',
-      ...items.map((item) => '${item['NAMA_PRODUK'] ?? item['NAMA'] ?? 'Menu'} x${item['QTY'] ?? item['qty'] ?? 1}  Rp ${(num.tryParse((item['TOTAL_BARIS'] ?? 0).toString()) ?? 0).toStringAsFixed(0)}'),
-      '------------------------------', 'TOTAL: Rp ${total.toStringAsFixed(0)}', 'DIBAYAR: Rp ${paid.toStringAsFixed(0)}',
-      'KEMBALIAN: Rp ${change.toStringAsFixed(0)}', 'Metode: $method', 'Terima kasih telah berbelanja di $outlet.'
-    ];
-    return lines.join('\\n');
-  }
   Widget _receiptLine(String label, num value) => Padding(
     padding: const EdgeInsets.symmetric(vertical: 2),
     child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
