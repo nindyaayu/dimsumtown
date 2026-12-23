@@ -1323,7 +1323,7 @@ class _PromoRightsPageState extends State<PromoRightsPage> {
   @override void dispose(){phone.dispose();super.dispose();}
   Future<void> search() async {
     if(phone.text.replaceAll(RegExp(r'\\D'),'').length<8){setState(()=>error='Masukkan nomor WhatsApp minimal 8 angka.');return;}
-    setState(()=>{loading=true,error=null,rights=<Map<String,dynamic>>[]});
+    setState(() { loading=true; error=null; rights=[]; });
     try{
       final r=await widget.api.call('findAllPromoRights',{'phone':phone.text.trim()});
       final list=(r['rights'] as List? ?? []);
