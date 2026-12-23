@@ -1080,7 +1080,7 @@ function findAllPromoRights(phone) {
   const psh=ss.getSheetByName("HAK_PROMO");
   if(psh) readObjects_(psh).filter(x=>{
     const p=normalizePhoneKey_(x.NO_TELEPON);
-    return (p===q||p.endsWith(q)||q.endsWith(p)) && Number(x.SISA_HAK||0)>0 && String(x.STATUS||"").toUpperCase()==="AKTIF" && !String(x.ID_PENGAMBILAN||"").trim();
+    return (p===q||p.endsWith(q)||q.endsWith(p)) && Number(x.SISA_HAK||0)>0 && String(x.STATUS||"").toUpperCase()==="AKTIF";
   }).forEach(x=>out.push({idHak:x.ID_HAK,idPembelian:x.ID_PEMBELIAN,jenisHak:"KEEP",nama:x.NAMA_PELANGGAN,phone:x.NO_TELEPON,namaPromo:x.NAMA_PROMO||"Promo KEEP",namaMenu:x.NAMA_MENU,qtyAwal:Number(x.QTY_AWAL)||0,terpakai:Number(x.QTY_TERPAKAI)||0,sisa:Number(x.SISA_HAK)||0}));
   return out;
 }
@@ -1095,7 +1095,8 @@ function schedulePromoPickup(payload) {
     if(!row) throw new Error("Hak promo KEEP tidak ditemukan.");
     const hak=readObjects_(sh).find(x=>String(x.ID_HAK)===String(payload.idHak));
     if(!hak||String(hak.STATUS).toUpperCase()!=="AKTIF"||Number(hak.SISA_HAK||0)<1) throw new Error("Hak promo sudah habis atau tidak aktif.");
-    if(String(hak.ID_PENGAMBILAN||"").trim()) throw new Error("Hak promo ini sudah memiliki jadwal pengambilan.");
+    const pending=readObjects_(ss.getSheetByName("RIWAYAT_PENGAMBILAN")).some(x=>String(x.ID_HAK)===String(hak.ID_HAK)&&String(x.STATUS).toUpperCase()==="TERJADWAL");
+    if(pending) throw new Error("Hak promo ini sudah memiliki jadwal pengambilan yang belum selesai.");
     const qty=Math.floor(Number(payload.qty));
     if(!Number.isFinite(qty)||qty<1||qty>Number(hak.SISA_HAK||0)) throw new Error("Jumlah melebihi sisa hak pelanggan.");
     const date=String(payload.date||""),time=String(payload.time||"");
