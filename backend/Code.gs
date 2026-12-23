@@ -601,7 +601,7 @@ function ownerKeepPromo(token,payload) {
   const lock=LockService.getScriptLock(); lock.waitLock(20000);
   try {
     payload=payload||{};
-    const phone=String(payload.phone||"").replace(/\D/g,"");
+    const phone=normalizePhoneForStorage_(payload.phone);
     const customer=String(payload.customer||"").trim();
     const staff="OWNER";
     if(customer.length<2) throw new Error("Nama pelanggan wajib diisi.");
