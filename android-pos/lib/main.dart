@@ -1677,6 +1677,23 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
 
   Future<void> promos()async{try{final r=await widget.api.call('ownerGetPromoData',{'ownerToken':widget.ownerToken});final ps=(r['promos'] as List? ?? []).whereType<Map>().toList();if(!mounted)return;await showDialog<void>(context:context,builder:(x)=>AlertDialog(title:const Text('Promo terdaftar'),content:SizedBox(width:480,child:ps.isEmpty?const Text('Belum ada promo'):ListView(shrinkWrap:true,children:ps.map((p)=>ListTile(title:Text((p['NAMA_PROMO']??'-').toString()),subtitle:Text((p['KODE_PROMO']??'').toString()+' · '+(p['STATUS']??'').toString()),trailing:Switch(value:(p['STATUS']??'').toString().toUpperCase()=='AKTIF',onChanged:(v)async{await widget.api.call('ownerSetPromoStatus',{'ownerToken':widget.ownerToken,'id':p['ID_PROMO'],'status':v?'AKTIF':'NONAKTIF'});if(x.mounted)Navigator.pop(x);promos();}))).toList())),actions:[TextButton(onPressed:()=>Navigator.pop(x),child:const Text('Tutup'))]));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}
 
+
+  Future<void> keepPromoHistory() async {
+    try{
+      final r=await widget.api.call('ownerGetPromoRights',{'ownerToken':widget.ownerToken});
+      final rows=(r['value'] as List? ?? []).whereType<Map>().toList();
+      if(!mounted)return;
+      await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(
+        title:const Text('Riwayat KEEP / Hak Promo'),
+        content:SizedBox(width:520,child:rows.isEmpty?const Text('Belum ada pembelian KEEP promo yang tersimpan.'):ListView(shrinkWrap:true,children:rows.map((g){
+          final items=(g['items'] as List? ?? []).whereType<Map>().map((it)=>'• ${it['namaMenu']} · awal ${it['qtyAwal']} · terpakai ${it['terpakai']} · sisa ${it['sisa']}').join('\\n');
+          return Card(child:ListTile(title:Text((g['namaPromo']??'Promo').toString()),subtitle:Text('${g['nama']} · ${g['phone']}\\n${g['kodePromo']} · ${g['status']} · sisa total ${g['sisa']}\\n$items'),isThreeLine:true));
+        }).toList())),
+        actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Tutup'))],
+      ));
+    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString().replaceFirst('Exception: ',''))));}
+  }
+
   Future<void> keepPromo() async {
     final name=TextEditingController(),phone=TextEditingController(),paid=TextEditingController();
     List<Map> promos=[];
@@ -1795,7 +1812,7 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
     final pages=<Widget>[
       ListView(padding:const EdgeInsets.all(16),children:[Text('Dashboard Owner',style:Theme.of(context).textTheme.headlineSmall),Wrap(spacing:8,children:[_metric('Omzet hari ini',money(todays.fold<num>(0,(v,o)=>v+(num.tryParse(o['TOTAL']?.toString()??'')??0))),Icons.payments),_metric('Transaksi hari ini',todays.length.toString(),Icons.receipt),_metric('Menu',menus.length.toString(),Icons.restaurant_menu)]),const Text('Pesanan terbaru',style:TextStyle(fontWeight:FontWeight.bold)),...orders.reversed.take(25).map((o)=>ListTile(title:Text((o['ID_TRANSAKSI']??'-').toString()),subtitle:Text((o['NAMA_PELANGGAN']??'Pelanggan').toString()+' · '+(o['STATUS_PESANAN']??'-').toString()),trailing:Text(money(o['TOTAL']))) )]),
       ListView(padding:const EdgeInsets.all(16),children:[Row(children:[const Expanded(child:Text('Kelola menu',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold))),FilledButton.icon(onPressed:()=>editMenu(),icon:const Icon(Icons.add),label:const Text('Tambah'))]),...menus.map((m)=>ListTile(title:Text((m['NAMA']??'-').toString()),subtitle:Text((m['SKU']??'').toString()+' · '+(m['KATEGORI']??'').toString()+' · '+(m['STATUS']??'').toString()),trailing:IconButton(onPressed:()=>editMenu(m),icon:const Icon(Icons.edit))))]),
-      ListView(padding:const EdgeInsets.all(16),children:[const Text('Kelola promo',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),const Text('Buat promo seperti paket menu, atur periode, lalu aktifkan atau nonaktifkan kapan saja.'),const SizedBox(height:12),FilledButton.icon(onPressed:createPromo,icon:const Icon(Icons.add),label:const Text('Tambah promo')),const SizedBox(height:8),FilledButton.icon(onPressed:keepPromo,icon:const Icon(Icons.bookmark_add_outlined),label:const Text('KEEP / Simpan Hak Promo')),const SizedBox(height:8),OutlinedButton.icon(onPressed:promos,icon:const Icon(Icons.local_offer_outlined),label:const Text('Daftar promo & status'))]),
+      ListView(padding:const EdgeInsets.all(16),children:[const Text('Kelola promo',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold)),const Text('Buat promo seperti paket menu, atur periode, lalu aktifkan atau nonaktifkan kapan saja.'),const SizedBox(height:12),FilledButton.icon(onPressed:createPromo,icon:const Icon(Icons.add),label:const Text('Tambah promo')),const SizedBox(height:8),FilledButton.icon(onPressed:keepPromo,icon:const Icon(Icons.bookmark_add_outlined),label:const Text('KEEP / Simpan Hak Promo')),const SizedBox(height:8),OutlinedButton.icon(onPressed:keepPromoHistory,icon:const Icon(Icons.history),label:const Text('Riwayat KEEP / Hak Promo')),const SizedBox(height:8),OutlinedButton.icon(onPressed:promos,icon:const Icon(Icons.local_offer_outlined),label:const Text('Daftar promo & status'))]),
       ListView(padding:const EdgeInsets.all(16),children:[
         Row(children:[const Expanded(child:Text('Pesanan Online',style:TextStyle(fontSize:20,fontWeight:FontWeight.bold))),FilledButton.icon(onPressed:createOnlineOrder,icon:const Icon(Icons.add),label:const Text('Tambah pesanan'))]),
         const Text('Pesanan online yang dibuat Owner tercatat di transaksi bersama dan tidak mengganggu kasir.'),
