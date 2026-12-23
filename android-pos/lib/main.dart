@@ -394,7 +394,7 @@ class _PosHomeState extends State<PosHome> {
           noteText: note.text.trim(),
         );
       }
-      _refresh();
+      // Daftar menu dan promo tidak berubah setelah transaksi; hindari reload master data di jalur pembayaran.
     } catch (e) {
       _message(e.toString().replaceFirst('Exception: ', ''));
     } finally {
