@@ -63,6 +63,18 @@ function assertOwnerSession_(token) {
   if(!token || CacheService.getScriptCache().get("OWNER_SESSION_"+String(token))!=="1")
     throw new Error("Sesi Owner berakhir. Silakan masukkan PIN kembali.");
 }
+function ownerCreateOnlineOrder(token, payload) {
+  assertOwnerSession_(token);
+  payload = Object.assign({}, payload || {}, {
+    type: "ONLINE",
+    platform: "OWNER MANUAL",
+    method: "Belum dibayar",
+    createdBy: "OWNER",
+    pickupMode: "NOW"
+  });
+  return saveOrder(payload);
+}
+
 function ownerUpdateOrderStatus(token,id,status) {
   assertOwnerSession_(token); return updateOrderStatus(id,status);
 }
