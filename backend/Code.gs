@@ -437,7 +437,7 @@ function estimatePickupTime_(activeCount, config, now) {
 }
 function saveOrder(payload) {
   const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  let lockAcquired = false;
   try {
     if (!payload || !payload.customer || ((!payload.items || !payload.items.length) && !payload.promoId)) throw new Error("Nama pelanggan dan produk atau promo wajib diisi.");
     const ss = getDb_();
@@ -492,7 +492,8 @@ function saveOrder(payload) {
         if (!Number.isFinite(price) || price <= 0) throw new Error("Harga Paket Surprise tidak valid.");
         // Pembelian Surprise selalu menunggu konfirmasi Owner sebelum hak dapat digunakan.
         const surprisePayStatus = "MENUNGGU VERIFIKASI";
-        const id = nextOrderId_(), now = new Date();
+        lock.waitLock(20000); lockAcquired = true;
+    const id = nextOrderId_(), now = new Date();
         const tx = {ID_TRANSAKSI:id,WAKTU:now,JENIS:"SURPRISE",PLATFORM:String(payload.platform||"ORDER ONLINE"),KODE_PESANAN:id,NAMA_PELANGGAN:String(payload.customer),NO_TELEPON:phone,ALAMAT:"",SUBTOTAL:price,DISKON:0,TOTAL:price,METODE_BAYAR:paymentMethod,STATUS_BAYAR:surprisePayStatus,STATUS_PESANAN:"DISIMPAN",CATATAN:"PEMBELIAN PAKET SURPRISE · DISIMPAN UNTUK PENGAMBILAN",DIBUAT_OLEH:"ORDER ONLINE",TANGGAL_AMBIL:"",WAKTU_AMBIL:"",MODE_PENGERJAAN:"KEEP_SURPRISE",UANG_DITERIMA:0,KEMBALIAN:0,KODE_PROMO:promo.KODE_PROMO||"",NAMA_PROMO:promo.NAMA_PROMO||""};
         appendObject_("TRANSAKSI", tx);
         const rights = promoDetails.map(it => {
@@ -524,6 +525,7 @@ function saveOrder(payload) {
     });
     if(!items.length) throw new Error("Pilih minimal satu menu atau promo.");
     const subtotal = items.reduce((s,x)=>s+x.line,0);
+    lock.waitLock(20000); lockAcquired = true;
     const id = nextOrderId_();
     const mode = isScheduled ? "MENDEKATI" : "ANTREAN";
     const orderStatus = isScheduled && mode === "MENDEKATI" ? "TERJADWAL" : "BARU";
@@ -549,14 +551,14 @@ function saveOrder(payload) {
     const receiptItems = items.map(it=>({NAMA_PRODUK:it.name,QTY:it.qty,TOTAL_BARIS:it.line}));
     return {ok:true,id:id,total:subtotal,status:orderStatus,paymentStatus:payStatus,order:receiptOrder,items:receiptItems};
   } finally {
-    lock.releaseLock();
+    if (lockAcquired) lock.releaseLock();
   }
 }
 
 
 function saveCashierOrder(payload) {
   const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  let lockAcquired = false;
   try {
     if (!payload || !String(payload.createdBy || "").trim()) throw new Error("Pilih nama petugas terlebih dahulu.");
     const ss=getDb_(), txSh=ss.getSheetByName("TRANSAKSI"), detailSh=ss.getSheetByName("DETAIL_TRANSAKSI");
@@ -631,7 +633,7 @@ function saveCashierOrder(payload) {
     if(detailRows.length)detailSh.getRange(detailSh.getLastRow()+1,1,detailRows.length,detailHeaders.length).setValues(detailRows);
     log_("PESANAN KASIR",id,promo?"Promo "+promo.KODE_PROMO+" digunakan":"Transaksi offline dibayar lunas");
     return {ok:true,id,total,change,staff:tx.DIBUAT_OLEH,promoCode:promo?promo.KODE_PROMO:"",promoName:promo?promo.NAMA_PROMO:"",items:items.map(x=>({NAMA_PRODUK:x.name,QTY:x.qty,HARGA:x.price,TOTAL_BARIS:x.line,CATATAN:x.note}))};
-  } finally { lock.releaseLock(); }
+  } finally { if (lockAcquired) lock.releaseLock(); }
 }
 
 
@@ -712,7 +714,9 @@ function claimPromoRights(payload) {
     const rights=readObjects_(rightsSh).filter(x=>String(x.ID_PEMBELIAN)===purchase && String(x.STATUS).toUpperCase()==="AKTIF" && Number(x.SISA_HAK||0)>0);
     if(!rights.length) throw new Error("Hak promo sudah habis atau sudah pernah diklaim.");
     if(rights.some(x=>String(x.ID_PENGAMBILAN||"").trim())) throw new Error("Hak promo ini sudah memiliki transaksi pengambilan.");
-    const id=nextOrderId_(),now=new Date(),txSh=ss.getSheetByName("TRANSAKSI"),detailSh=ss.getSheetByName("DETAIL_TRANSAKSI");
+    lock.waitLock(20000); lockAcquired = true;
+        lock.waitLock(20000); lockAcquired = true;
+        const id=nextOrderId_(),now=new Date(),txSh=ss.getSheetByName("TRANSAKSI"),detailSh=ss.getSheetByName("DETAIL_TRANSAKSI");
     const qty=rights.reduce((s,x)=>s+(Number(x.SISA_HAK)||0),0);
     const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"OFFLINE",PLATFORM:"KASIR CARI HAK",KODE_PESANAN:id,NAMA_PELANGGAN:rights[0].NAMA_PELANGGAN,NO_TELEPON:rights[0].NO_TELEPON,SUBTOTAL:0,DISKON:0,TOTAL:0,METODE_BAYAR:"HAK PROMO",STATUS_BAYAR:"SUDAH DIBAYAR",STATUS_PESANAN:"BARU",CATATAN:"PENGAMBILAN KEEP PROMO · "+rights[0].KODE_PROMO,DIBUAT_OLEH:staff,MODE_PENGERJAAN:"ANTREAN",UANG_DITERIMA:0,KEMBALIAN:0,KODE_PROMO:rights[0].KODE_PROMO,NAMA_PROMO:rights[0].NAMA_PROMO};
     const th=txSh.getRange(1,1,1,txSh.getLastColumn()).getValues()[0].map(String);txSh.appendRow(th.map(h=>tx[h]!==undefined?tx[h]:""));
@@ -745,7 +749,7 @@ function updateOrderStatus(id, status) {
     }
     log_("STATUS PESANAN",id,status);
     return true;
-  } finally { lock.releaseLock(); }
+  } finally { if (lockAcquired) lock.releaseLock(); }
 }
 
 function releaseScheduledOrder(id,ownerToken) {
@@ -1032,7 +1036,8 @@ function findSurpriseRights(phone) {
     const now = new Date();
     const today=Utilities.formatDate(now,TZ,"yyyy-MM-dd");
     if(date<=today) throw new Error("Pengambilan Paket Surprise wajib dijadwalkan paling cepat besok (H-1).");
-    const id=nextOrderId_(), txSh=getDb_().getSheetByName("TRANSAKSI"), detailSh=getDb_().getSheetByName("DETAIL_TRANSAKSI");
+    lock.waitLock(20000); lockAcquired = true;
+        const id=nextOrderId_(), txSh=getDb_().getSheetByName("TRANSAKSI"), detailSh=getDb_().getSheetByName("DETAIL_TRANSAKSI");
     const customer=String(hak.NAMA_PELANGGAN||"Pelanggan Surprise"), phone=String(hak.WHATSAPP||hak.NO_TELEPON||"");
     const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"SURPRISE",PLATFORM:"KASIR",KODE_PESANAN:id,NAMA_PELANGGAN:customer,NO_TELEPON:phone,SUBTOTAL:0,DISKON:0,TOTAL:0,METODE_BAYAR:"HAK SURPRISE",STATUS_BAYAR:"SUDAH DIBAYAR",STATUS_PESANAN:"TERJADWAL",CATATAN:"PENGAMBILAN SURPRISE · HAK "+hak.ID_HAK,DIBUAT_OLEH:String(payload.staff||"Kasir"),TANGGAL_AMBIL:date,WAKTU_AMBIL:time,MODE_PENGERJAAN:"TERJADWAL",UANG_DITERIMA:0,KEMBALIAN:0};
     const th=txSh.getRange(1,1,1,txSh.getLastColumn()).getValues()[0].map(String); txSh.appendRow(th.map(h=>tx[h]!==undefined?tx[h]:""));
@@ -1193,5 +1198,5 @@ function schedulePromoPickup(payload) {
     });
     log_("JADWAL HAK "+jenis+" DIBUAT",id,customer+" · "+qty+" · "+date+" "+time);
     return {ok:true,id:id,message:"Pengambilan hak "+jenis+" masuk Pesanan Terjadwal."};
-  } finally { lock.releaseLock(); }
+  } finally { if (lockAcquired) lock.releaseLock(); }
 }
