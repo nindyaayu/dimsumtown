@@ -8,6 +8,44 @@ import 'package:share_plus/share_plus.dart';
 import 'services/api_service.dart';
 import 'services/printer_service.dart';
 
+
+final Map<ScaffoldMessengerState, Timer> _topNoticeTimers = {};
+
+void _showTopNotice(BuildContext context, SnackBar notice) {
+  final messenger = ScaffoldMessenger.of(context);
+  _topNoticeTimers.remove(messenger)?.cancel();
+  messenger.hideCurrentMaterialBanner();
+  messenger.showMaterialBanner(
+    MaterialBanner(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      leading: const Icon(Icons.notifications_active_outlined),
+      content: notice.content,
+      actions: [
+        if (notice.action != null)
+          TextButton(
+            onPressed: () {
+              messenger.hideCurrentMaterialBanner();
+              notice.action!.onPressed();
+            },
+            child: Text(notice.action!.label),
+          ),
+        IconButton(
+          tooltip: 'Tutup notifikasi',
+          onPressed: () {
+            _topNoticeTimers.remove(messenger)?.cancel();
+            messenger.hideCurrentMaterialBanner();
+          },
+          icon: const Icon(Icons.close),
+        ),
+      ],
+    ),
+  );
+  _topNoticeTimers[messenger] = Timer(const Duration(seconds: 4), () {
+    messenger.hideCurrentMaterialBanner();
+    _topNoticeTimers.remove(messenger);
+  });
+}
+
 void main() => runApp(const DimsumtownApp());
 
 String formatRupiah(dynamic value) {
@@ -150,7 +188,7 @@ class _PosHomeState extends State<PosHome> {
           if (!suppressInitialNewOrderAlert && fresh.isNotEmpty) '${fresh.length} pesanan baru masuk',
           if (overdue.isNotEmpty) 'Melewati batas: ${overdue.join(', ')}',
         ].join(' · ');
-        ScaffoldMessenger.of(context).showSnackBar(
+        _showTopNotice(context, 
           SnackBar(content: Text(message), action: SnackBarAction(label: 'Lihat', onPressed: () => setState(() => selectedTab = 1)), duration: const Duration(seconds: 10)),
         );
       }
@@ -538,7 +576,7 @@ class _PosHomeState extends State<PosHome> {
 
   void _message(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(text)));
+    _showTopNotice(context, SnackBar(content: Text(text)));
   }
 
   @override
@@ -1023,7 +1061,7 @@ class _OrdersPageState extends State<OrdersPage> {
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        _showTopNotice(context, 
           SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
         );
       }
@@ -1061,13 +1099,13 @@ class _OrdersPageState extends State<OrdersPage> {
         staff: (order['DIBUAT_OLEH'] ?? 'Kasir').toString(),
       );
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        _showTopNotice(context, 
           const SnackBar(content: Text('Bukti pengambilan berhasil dicetak.')),
         );
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
+        _showTopNotice(context, 
           SnackBar(content: Text('Cetak bukti gagal: ${e.toString().replaceFirst('Exception: ', '')}')),
         );
       }
@@ -1228,7 +1266,7 @@ class _SettingsPageState extends State<SettingsPage> {
       await p.setBool('auto_print', autoPrint);
       if (mac != null) await p.setString('printer_mac', mac!);
       if (deviceName != null) await p.setString('printer_name', deviceName!);
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Pengaturan tersimpan.')));
+      if (mounted) _showTopNotice(context, const SnackBar(content: Text('Pengaturan tersimpan.')));
     } finally {
       if (mounted) setState(() => busy = false);
     }
@@ -1367,9 +1405,9 @@ class _PromoRightsPageState extends State<PromoRightsPage> {
     setState(()=>loading=true);
     try{
       final res=await widget.api.call('schedulePromoPickup',{'idHak':right['idHak'],'jenisHak':right['jenisHak'],'qty':result['qty'],'date':result['date'],'time':result['time'],'staff':widget.staff});
-      if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(res['message']?.toString()??'Pengambilan dijadwalkan.')));
+      if(mounted)_showTopNotice(context, SnackBar(content:Text(res['message']?.toString()??'Pengambilan dijadwalkan.')));
       await search();
-    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString().replaceFirst('Exception: ',''))));}
+    }catch(e){if(mounted)_showTopNotice(context, SnackBar(content:Text(e.toString().replaceFirst('Exception: ',''))));}
     finally{if(mounted)setState(()=>loading=false);}
   }
   @override Widget build(BuildContext context)=>Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[
@@ -1494,12 +1532,12 @@ class _SurprisePickupPageState extends State<SurprisePickupPage> {
         'staff': widget.staff,
       });
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
+      _showTopNotice(context, 
         SnackBar(content: Text(response['message']?.toString() ?? 'Pengambilan berhasil dijadwalkan.')),
       );
       await _search();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(
+      if (mounted) _showTopNotice(context, 
         SnackBar(content: Text(e.toString().replaceFirst('Exception: ', ''))),
       );
     } finally {
@@ -1632,7 +1670,7 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
     String st=(m?['STATUS']??'AKTIF').toString().toUpperCase();
     final ok=await showDialog<bool>(context:context,builder:(x)=>StatefulBuilder(builder:(x,refresh)=>AlertDialog(title:Text(m==null?'Tambah menu':'Edit menu'),content:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:n,decoration:const InputDecoration(labelText:'Nama')),TextField(controller:p,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Harga')),TextField(controller:c,decoration:const InputDecoration(labelText:'Kategori')),DropdownButton<String>(value:st,items:const [DropdownMenuItem(value:'AKTIF',child:Text('Aktif')),DropdownMenuItem(value:'NONAKTIF',child:Text('Nonaktif'))],onChanged:(v)=>refresh(()=>st=v??'AKTIF'))]),actions:[TextButton(onPressed:()=>Navigator.pop(x,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(x,true),child:const Text('Simpan'))])));
     if(ok!=true)return;
-    try{await widget.api.call('ownerSaveMenu',{'ownerToken':widget.ownerToken,'sku':m?['SKU']??'','name':n.text,'price':num.tryParse(p.text.replaceAll('.',''))??-1,'category':c.text,'status':st});await load();}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    try{await widget.api.call('ownerSaveMenu',{'ownerToken':widget.ownerToken,'sku':m?['SKU']??'','name':n.text,'price':num.tryParse(p.text.replaceAll('.',''))??-1,'category':c.text,'status':st});await load();}catch(e){if(mounted)_showTopNotice(context, SnackBar(content:Text(e.toString())));}
   }
   Future<void> createPromo() async {
     final name = TextEditingController();
@@ -1653,7 +1691,7 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
       final data = await widget.api.call('ownerGetPromoData', {'ownerToken': widget.ownerToken});
       menu = (data['menu'] as List? ?? []).whereType<Map>().toList();
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      if (mounted) _showTopNotice(context, SnackBar(content: Text(e.toString())));
       return;
     }
     if (menu.isNotEmpty) sku = menu.first['SKU']?.toString();
@@ -1766,7 +1804,7 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
     );
     if (ok != true) return;
     if (items.isEmpty) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Tambahkan minimal satu menu ke promo.')));
+      if (mounted) _showTopNotice(context, const SnackBar(content: Text('Tambahkan minimal satu menu ke promo.')));
       return;
     }
     try {
@@ -1782,19 +1820,19 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
         'items': items,
       });
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Promo berhasil dibuat.')));
+        _showTopNotice(context, const SnackBar(content: Text('Promo berhasil dibuat.')));
         await load();
         promos();
       }
     } catch (e) {
-      if (mounted) ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.toString())));
+      if (mounted) _showTopNotice(context, SnackBar(content: Text(e.toString())));
     }
   }
 
 
   Future<void> setPromoActive(Map p,bool active)async{
     try{await widget.api.call('ownerSetPromoStatus',{'ownerToken':widget.ownerToken,'id':p['ID_PROMO'],'status':active?'AKTIF':'NONAKTIF'});await load();}
-    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString().replaceFirst('Exception: ',''))));}
+    catch(e){if(mounted)_showTopNotice(context, SnackBar(content:Text(e.toString().replaceFirst('Exception: ',''))));}
   }
   Future<void> editPromo(Map p)async{
     final name=TextEditingController(text:(p['NAMA_PROMO']??'').toString());
@@ -1804,10 +1842,10 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
     final note=TextEditingController(text:(p['KETERANGAN']??'').toString());
     final price=TextEditingController(text:(p['HARGA_PAKET']??'').toString());
     final ok=await showDialog<bool>(context:context,builder:(c)=>AlertDialog(title:const Text('Detail promo'),content:SizedBox(width:460,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:name,decoration:const InputDecoration(labelText:'Nama promo')),TextField(controller:code,decoration:const InputDecoration(labelText:'Kode promo')),TextField(controller:start,decoration:const InputDecoration(labelText:'Tanggal mulai')),TextField(controller:end,decoration:const InputDecoration(labelText:'Tanggal selesai')),if((p['JENIS_PROMO']??'').toString().toUpperCase()=='SURPRISE')TextField(controller:price,decoration:const InputDecoration(labelText:'Harga paket')),TextField(controller:note,decoration:const InputDecoration(labelText:'Keterangan')),const SizedBox(height:8),...(p['items'] as List? ?? []).whereType<Map>().map((it)=>ListTile(dense:true,title:Text((it['NAMA_MENU']??'-').toString()),subtitle:Text('Qty '+(it['QTY']??0).toString()+' · '+(it['PERAN']??'').toString()+' · '+(it['JENIS_PENAWARAN']??'').toString())))]))),actions:[TextButton(onPressed:()=>Navigator.pop(c,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(c,true),child:const Text('Simpan perubahan'))]));
-    if(ok==true){try{await widget.api.call('ownerUpdatePromo',{'ownerToken':widget.ownerToken,'id':p['ID_PROMO'],'name':name.text.trim(),'code':code.text.trim().toUpperCase(),'start':start.text.trim(),'end':end.text.trim(),'packagePrice':num.tryParse(price.text.replaceAll('.',''))??0,'note':note.text.trim()});if(mounted)ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Promo berhasil diperbarui.')));await load();}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString().replaceFirst('Exception: ',''))));}}
+    if(ok==true){try{await widget.api.call('ownerUpdatePromo',{'ownerToken':widget.ownerToken,'id':p['ID_PROMO'],'name':name.text.trim(),'code':code.text.trim().toUpperCase(),'start':start.text.trim(),'end':end.text.trim(),'packagePrice':num.tryParse(price.text.replaceAll('.',''))??0,'note':note.text.trim()});if(mounted)_showTopNotice(context, const SnackBar(content:Text('Promo berhasil diperbarui.')));await load();}catch(e){if(mounted)_showTopNotice(context, SnackBar(content:Text(e.toString().replaceFirst('Exception: ',''))));}}
     name.dispose();code.dispose();start.dispose();end.dispose();note.dispose();price.dispose();
   }
-  Future<void> promos()async{try{final r=await widget.api.call('ownerGetPromoData',{'ownerToken':widget.ownerToken});final ps=(r['promos'] as List? ?? []).whereType<Map>().toList();if(!mounted)return;await showDialog<void>(context:context,builder:(x)=>AlertDialog(title:const Text('Promo terdaftar'),content:SizedBox(width:480,child:ps.isEmpty?const Text('Belum ada promo'):ListView(shrinkWrap:true,children:ps.map((p)=>ListTile(title:Text((p['NAMA_PROMO']??'-').toString()),subtitle:Text((p['KODE_PROMO']??'').toString()+' · '+(p['STATUS']??'').toString()),trailing:Switch(value:(p['STATUS']??'').toString().toUpperCase()=='AKTIF',onChanged:(v)async{await widget.api.call('ownerSetPromoStatus',{'ownerToken':widget.ownerToken,'id':p['ID_PROMO'],'status':v?'AKTIF':'NONAKTIF'});if(x.mounted)Navigator.pop(x);promos();}))).toList())),actions:[TextButton(onPressed:()=>Navigator.pop(x),child:const Text('Tutup'))]));}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}
+  Future<void> promos()async{try{final r=await widget.api.call('ownerGetPromoData',{'ownerToken':widget.ownerToken});final ps=(r['promos'] as List? ?? []).whereType<Map>().toList();if(!mounted)return;await showDialog<void>(context:context,builder:(x)=>AlertDialog(title:const Text('Promo terdaftar'),content:SizedBox(width:480,child:ps.isEmpty?const Text('Belum ada promo'):ListView(shrinkWrap:true,children:ps.map((p)=>ListTile(title:Text((p['NAMA_PROMO']??'-').toString()),subtitle:Text((p['KODE_PROMO']??'').toString()+' · '+(p['STATUS']??'').toString()),trailing:Switch(value:(p['STATUS']??'').toString().toUpperCase()=='AKTIF',onChanged:(v)async{await widget.api.call('ownerSetPromoStatus',{'ownerToken':widget.ownerToken,'id':p['ID_PROMO'],'status':v?'AKTIF':'NONAKTIF'});if(x.mounted)Navigator.pop(x);promos();}))).toList())),actions:[TextButton(onPressed:()=>Navigator.pop(x),child:const Text('Tutup'))]));}catch(e){if(mounted)_showTopNotice(context, SnackBar(content:Text(e.toString())));}}
 
 
   Future<void> keepPromoHistory() async {
@@ -1819,8 +1857,8 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
     final name=TextEditingController(),phone=TextEditingController(),paid=TextEditingController();
     List<Map> promos=[];
     try{final r=await widget.api.call('ownerGetPromoData',{'ownerToken':widget.ownerToken});promos=(r['promos'] as List? ?? []).whereType<Map>().where((p)=>['LANGSUNG','SURPRISE'].contains((p['JENIS_PROMO']??'').toString().toUpperCase())&&(p['STATUS']??'').toString().toUpperCase()=='AKTIF').toList();}
-    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));return;}
-    if(promos.isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Belum ada promo aktif untuk KEEP.')));return;}
+    catch(e){if(mounted)_showTopNotice(context, SnackBar(content:Text(e.toString())));return;}
+    if(promos.isEmpty){_showTopNotice(context, const SnackBar(content:Text('Belum ada promo aktif untuk KEEP.')));return;}
     String? promoId=promos.first['ID_PROMO'].toString();String method='Tunai';
     num totalFor(String? id){final p=promos.firstWhere((x)=>x['ID_PROMO'].toString()==id);if((p['JENIS_PROMO']??'').toString().toUpperCase()=='SURPRISE')return num.tryParse(p['HARGA_PAKET']?.toString()??'')??0;return (p['items'] as List? ?? []).whereType<Map>().fold<num>(0,(sum,it){final q=num.tryParse(it['QTY']?.toString()??'')??0;final role=(it['PERAN']??'').toString().toUpperCase();final offer=(it['JENIS_PENAWARAN']??'').toString().toUpperCase();final normal=num.tryParse(it['HARGA_NORMAL']?.toString()??'')??0;final special=num.tryParse(it['HARGA_PROMO']?.toString()??'')??normal;return sum+q*(role=='BONUS'?0:offer=='HARGA_KHUSUS'?special:normal);});}
     paid.text=totalFor(promoId).toStringAsFixed(0);
@@ -1833,14 +1871,14 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
       const Text('Hak promo disimpan dan belum masuk antrean. Pelanggan mengambilnya nanti melalui Kasir > Cari Hak.',style:TextStyle(fontSize:12)),
     ]))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Simpan KEEP'))])));
     if(ok!=true)return;
-    try{final r=await widget.api.call('ownerKeepPromo',{'ownerToken':widget.ownerToken,'promoId':promoId,'customer':name.text.trim(),'phone':phone.text.trim(),'method':method,'amountReceived':num.tryParse(paid.text)??0});if(mounted){ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('KEEP tersimpan: '+r['id'].toString())));await load();}}
-    catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString().replaceFirst('Exception: ',''))));}
+    try{final r=await widget.api.call('ownerKeepPromo',{'ownerToken':widget.ownerToken,'promoId':promoId,'customer':name.text.trim(),'phone':phone.text.trim(),'method':method,'amountReceived':num.tryParse(paid.text)??0});if(mounted){_showTopNotice(context, SnackBar(content:Text('KEEP tersimpan: '+r['id'].toString())));await load();}}
+    catch(e){if(mounted)_showTopNotice(context, SnackBar(content:Text(e.toString().replaceFirst('Exception: ',''))));}
   }
   Future<void> createOnlineOrder() async {
     final customer=TextEditingController(), phone=TextEditingController(), address=TextEditingController(), note=TextEditingController(), qty=TextEditingController(text:'1'), received=TextEditingController(text:'0');
     final activeMenu=menus.where((m)=>(m['STATUS']??'').toString().toUpperCase()=='AKTIF').toList();
     final promoList=(data['promos'] as List? ?? []).whereType<Map>().where((p)=>(p['STATUS']??'').toString().toUpperCase()=='AKTIF').toList();
-    if(activeMenu.isEmpty){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Belum ada menu aktif.')));return;}
+    if(activeMenu.isEmpty){_showTopNotice(context, const SnackBar(content:Text('Belum ada menu aktif.')));return;}
     String? sku=activeMenu.first['SKU']?.toString(), promoId; String method='Tunai', pickupMode='QUEUE'; DateTime pickupDate=DateTime.now(); String pickupTime='11:00';
     final cartItems=<Map<String,dynamic>>[];
     Map? selectedPromo(){for(final p in promoList){if(p['ID_PROMO']?.toString()==promoId)return p;}return null;}
@@ -1875,27 +1913,27 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
       ]))),actions:[TextButton(onPressed:()=>Navigator.pop(dc,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(dc,true),child:const Text('Simpan pesanan'))]);
     }));
     if(ok!=true)return;
-    if(customer.text.trim().isEmpty||phone.text.trim().isEmpty||(pickupMode!='KEEP'&&address.text.trim().isEmpty)||(pickupMode=='KEEP'&&promoId==null)||((cartItems.isEmpty&&promoId==null))){ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Lengkapi nama, WhatsApp, alamat, serta menu atau promo. KEEP wajib memilih promo.')));return;}
+    if(customer.text.trim().isEmpty||phone.text.trim().isEmpty||(pickupMode!='KEEP'&&address.text.trim().isEmpty)||(pickupMode=='KEEP'&&promoId==null)||((cartItems.isEmpty&&promoId==null))){_showTopNotice(context, const SnackBar(content:Text('Lengkapi nama, WhatsApp, alamat, serta menu atau promo. KEEP wajib memilih promo.')));return;}
     try{
       if(pickupMode=='KEEP'){
         final result=await widget.api.call('ownerKeepPromo',{'ownerToken':widget.ownerToken,'customer':customer.text.trim(),'phone':phone.text.trim(),'promoId':promoId,'method':method,'amountReceived':num.tryParse(received.text)??0});
         if(!mounted)return;
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text('KEEP tersimpan. ID ${result['id']??'-'} · hak promo siap dicari di Kasir.')));
+        _showTopNotice(context, SnackBar(content:Text('KEEP tersimpan. ID ${result['id']??'-'} · hak promo siap dicari di Kasir.')));
       }else{
         await widget.api.call('ownerCreateOnlineOrder',{'ownerToken':widget.ownerToken,'customer':customer.text.trim(),'customerPhone':phone.text.trim(),'customerAddress':address.text.trim(),'note':note.text.trim(),'items':cartItems,'promoId':promoId,'method':method,'pickupMode':pickupMode,'pickupDate':pickupMode=='MANUAL'?pickupDate.toIso8601String().substring(0,10):'','pickupTime':pickupMode=='MANUAL'?pickupTime:''});
         if(!mounted)return;
-        ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content:Text('Pesanan online tersimpan.')));
+        _showTopNotice(context, const SnackBar(content:Text('Pesanan online tersimpan.')));
       }
       await load();
-    }catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString().replaceFirst('Exception: ',''))));}
+    }catch(e){if(mounted)_showTopNotice(context, SnackBar(content:Text(e.toString().replaceFirst('Exception: ',''))));}
     finally{customer.dispose();phone.dispose();address.dispose();note.dispose();qty.dispose();received.dispose();}
   }
-  Future<void> runReport()async{try{final r=await widget.api.call('ownerGetReport',{'ownerToken':widget.ownerToken,'start':key(from),'end':key(to)});if(mounted)setState(()=>report=r);}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}}
+  Future<void> runReport()async{try{final r=await widget.api.call('ownerGetReport',{'ownerToken':widget.ownerToken,'start':key(from),'end':key(to)});if(mounted)setState(()=>report=r);}catch(e){if(mounted)_showTopNotice(context, SnackBar(content:Text(e.toString())));}}
   Future<void> settings()async{
     final cap=TextEditingController(text:(data['config']?['capacity']??5).toString()),slot=TextEditingController(text:(data['config']?['slotMinutes']??30).toString()),a=TextEditingController(text:(data['config']?['alertBaruMinutes']??10).toString()),b=TextEditingController(text:(data['config']?['alertProsesMinutes']??30).toString()),c=TextEditingController(text:(data['config']?['alertSiapMinutes']??15).toString()),staff=TextEditingController(text:((data['staff'] as List? ?? []).join(', ')));
     final ok=await showDialog<bool>(context:context,builder:(x)=>AlertDialog(title:const Text('Pengaturan operasional'),content:SizedBox(width:440,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[TextField(controller:cap,decoration:const InputDecoration(labelText:'Kapasitas slot')),TextField(controller:slot,decoration:const InputDecoration(labelText:'Durasi slot 15/30/60 menit')),TextField(controller:a,decoration:const InputDecoration(labelText:'Alarm BARU (menit)')),TextField(controller:b,decoration:const InputDecoration(labelText:'Alarm DIPROSES (menit)')),TextField(controller:c,decoration:const InputDecoration(labelText:'Alarm SIAP DIAMBIL (menit)')),TextField(controller:staff,decoration:const InputDecoration(labelText:'Petugas (pisahkan koma)'))]))),actions:[TextButton(onPressed:()=>Navigator.pop(x,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(x,true),child:const Text('Simpan'))]));
     if(ok!=true)return;
-    try{await widget.api.call('ownerSaveSettings',{'ownerToken':widget.ownerToken,'capacity':int.tryParse(cap.text),'slotMinutes':int.tryParse(slot.text),'alertBaruMinutes':int.tryParse(a.text),'alertProsesMinutes':int.tryParse(b.text),'alertSiapMinutes':int.tryParse(c.text),'staff':staff.text.split(',').map((x)=>x.trim()).where((x)=>x.isNotEmpty).toList()});await load();}catch(e){if(mounted)ScaffoldMessenger.of(context).showSnackBar(SnackBar(content:Text(e.toString())));}
+    try{await widget.api.call('ownerSaveSettings',{'ownerToken':widget.ownerToken,'capacity':int.tryParse(cap.text),'slotMinutes':int.tryParse(slot.text),'alertBaruMinutes':int.tryParse(a.text),'alertProsesMinutes':int.tryParse(b.text),'alertSiapMinutes':int.tryParse(c.text),'staff':staff.text.split(',').map((x)=>x.trim()).where((x)=>x.isNotEmpty).toList()});await load();}catch(e){if(mounted)_showTopNotice(context, SnackBar(content:Text(e.toString())));}
   }
   @override Widget build(BuildContext context){
     final orders=(data['orders'] as List? ?? []).whereType<Map>().toList();
