@@ -1,9 +1,16 @@
-function normalizePhoneForStorage_(value) {\n  const digits=String(value||\"\").replace(/\\D/g,\"\");\n  if(digits.startsWith(\"62\")) return \"0\"+digits.slice(2);\n  if(digits.startsWith(\"8\")) return \"0\"+digits;\n  return digits;\n}\nfunction normalizePhoneKey_(value) {
-  let digits=String(value||"").replace(/\\D/g,"");
-  if(digits.startsWith("0")) digits="62"+digits.slice(1);
-  else if(digits.startsWith("8")) digits="62"+digits;
+function normalizePhoneForStorage_(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  if (digits.startsWith("62")) return "0" + digits.slice(2);
+  if (digits.startsWith("8")) return "0" + digits;
   return digits;
 }
+function normalizePhoneKey_(value) {
+  let digits = String(value || "").replace(/\D/g, "");
+  if (digits.startsWith("0")) digits = "62" + digits.slice(1);
+  else if (digits.startsWith("8")) digits = "62" + digits;
+  return digits;
+}
+
 const SPREADSHEET_ID = "1Pmiquz5l3hipxgM-MoqAfEixCA7nNSQFLzqO-WQBOTs";
 const TZ = "Asia/Jakarta";
 
