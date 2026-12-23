@@ -39,7 +39,7 @@ function doPost(e) {
       case "ownerSetPromoStatus":
         result = setPromoStatus(String(payload.id || ""), String(payload.status || ""), String(payload.ownerToken || ""));
         break;
-      case "ownerKeepPromo":
+      case "ownerGetPromoRights":\n        result = ownerGetPromoRights(String(payload.ownerToken || ""));\n        break;\n      case "findSurpriseRights":\n        result = findSurpriseRights(String(payload.phone || ""));\n        break;\n      case "ownerKeepPromo":
         result = ownerKeepPromo(String(payload.ownerToken || ""), payload);
         break;
       case "findPromoRights":
