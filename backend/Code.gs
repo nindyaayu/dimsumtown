@@ -823,7 +823,7 @@ function appendObjectsBatch_(sheetName, objects) {
   if (!objects || !objects.length) return;
   const sh = getDb_().getSheetByName(sheetName);
   const headers = sh.getRange(1,1,1,sh.getLastColumn()).getValues()[0].map(String);
-  const rows = objects.map(obj => headers.map(h => obj[h] !== undefined ? obj[h] : ""));
+  const phoneCol=headers.indexOf("NO_TELEPON")+1;\n  if(phoneCol)sh.getRange(1,phoneCol,sh.getMaxRows(),1).setNumberFormat("@");\n  const rows = objects.map(obj => headers.map(h => obj[h] !== undefined ? (h==="NO_TELEPON"?String(obj[h]):obj[h]) : ""));
   const start = sh.getLastRow() + 1;
   sh.getRange(start,1,rows.length,headers.length).setValues(rows);
 }
