@@ -500,8 +500,8 @@ class _PosHomeState extends State<PosHome> {
         'METODE_BAYAR':method,'STATUS_BAYAR':'SUDAH DIBAYAR',
         'STATUS_PESANAN':isSurprisePromo?'MENUNGGU_SINKRONISASI_SURPRISE':'MENUNGGU_SINKRONISASI',
         'CATATAN':note.text.trim(),'DIBUAT_OLEH':selectedStaff,'MODE_PENGERJAAN':isSurprisePromo?'KEEP_SURPRISE':'ANTREAN',
-        'UANG_DITERIMA':paidAmount,'KEMBALIAN':changeAmount,'KODE_PROMO':selectedPromo?['KODE_PROMO'] ?? '',
-        'NAMA_PROMO':selectedPromo?['NAMA_PROMO'] ?? '','items':savedItems,
+        'UANG_DITERIMA':paidAmount,'KEMBALIAN':changeAmount,'KODE_PROMO':selectedPromo == null ? '' : selectedPromo!['KODE_PROMO'] ?? '',
+        'NAMA_PROMO':selectedPromo == null ? '' : selectedPromo!['NAMA_PROMO'] ?? '','items':savedItems,
       };
       final payload=<String,dynamic>{
         'clientTransactionId':txId,'transactionId':txId,'customer':customerName,'phone':phone.text.trim(),
