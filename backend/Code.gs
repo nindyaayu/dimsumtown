@@ -725,29 +725,69 @@ function findPromoRights(phone) {
   return Object.keys(groups).map(k=>groups[k]);
 }
 function claimPromoRights(payload) {
-  const lock=LockService.getScriptLock();lock.waitLock(20000);
+  const lock = LockService.getScriptLock();
+  let lockAcquired = false;
   try {
-    payload=payload||{};
-    const purchase=String(payload.idPembelian||"");
-    const staff=String(payload.staff||"Kasir").trim();
-    if(!purchase) throw new Error("Pilih hak promo yang akan diambil.");
-    const ss=getDb_(), rightsSh=ss.getSheetByName("HAK_PROMO");
-    const rights=readObjects_(rightsSh).filter(x=>String(x.ID_PEMBELIAN)===purchase && String(x.STATUS).toUpperCase()==="AKTIF" && Number(x.SISA_HAK||0)>0);
-    if(!rights.length) throw new Error("Hak promo sudah habis atau sudah pernah diklaim.");
-    if(rights.some(x=>String(x.ID_PENGAMBILAN||"").trim())) throw new Error("Hak promo ini sudah memiliki transaksi pengambilan.");
-    lock.waitLock(20000); lockAcquired = true;
-        lock.waitLock(20000); lockAcquired = true;
-        const id=nextOrderId_(),now=new Date(),txSh=ss.getSheetByName("TRANSAKSI"),detailSh=ss.getSheetByName("DETAIL_TRANSAKSI");
-    const qty=rights.reduce((s,x)=>s+(Number(x.SISA_HAK)||0),0);
-    const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"OFFLINE",PLATFORM:"KASIR CARI HAK",KODE_PESANAN:id,NAMA_PELANGGAN:rights[0].NAMA_PELANGGAN,NO_TELEPON:rights[0].NO_TELEPON,SUBTOTAL:0,DISKON:0,TOTAL:0,METODE_BAYAR:"HAK PROMO",STATUS_BAYAR:"SUDAH DIBAYAR",STATUS_PESANAN:"BARU",CATATAN:"PENGAMBILAN KEEP PROMO · "+rights[0].KODE_PROMO,DIBUAT_OLEH:staff,MODE_PENGERJAAN:"ANTREAN",UANG_DITERIMA:0,KEMBALIAN:0,KODE_PROMO:rights[0].KODE_PROMO,NAMA_PROMO:rights[0].NAMA_PROMO};
-    const th=txSh.getRange(1,1,1,txSh.getLastColumn()).getValues()[0].map(String);txSh.appendRow(th.map(h=>tx[h]!==undefined?tx[h]:""));
-    const dh=detailSh.getRange(1,1,1,detailSh.getLastColumn()).getValues()[0].map(String);
-    const detailRows=rights.map((x,i)=>{const q=Number(x.SISA_HAK)||0,o={ID_DETAIL:id+"-"+(i+1),ID_TRANSAKSI:id,SKU:x.SKU,NAMA_PRODUK:x.NAMA_MENU,HARGA:0,QTY:q,CATATAN:"KLAIM KEEP PROMO "+x.KODE_PROMO,TOTAL_BARIS:0};return dh.map(h=>o[h]!==undefined?o[h]:"");});
-    detailSh.getRange(detailSh.getLastRow()+1,1,detailRows.length,dh.length).setValues(detailRows);
-    rights.forEach(x=>{const row=findRow_(rightsSh,"ID_HAK",x.ID_HAK);setCellByHeader_(rightsSh,row,"QTY_TERPAKAI",(Number(x.QTY_TERPAKAI)||0)+(Number(x.SISA_HAK)||0));setCellByHeader_(rightsSh,row,"SISA_HAK",0);setCellByHeader_(rightsSh,row,"STATUS","HABIS");setCellByHeader_(rightsSh,row,"ID_PENGAMBILAN",id);});
+    lock.waitLock(20000);
+    lockAcquired = true;
+    payload = payload || {};
+    const purchase = String(payload.idPembelian || "");
+    const staff = String(payload.staff || "Kasir").trim();
+    if (!purchase) throw new Error("Pilih hak promo yang akan diambil.");
+    const ss = getDb_();
+    const rightsSh = ss.getSheetByName("HAK_PROMO");
+    const rights = readObjects_(rightsSh).filter(x =>
+      String(x.ID_PEMBELIAN) === purchase &&
+      String(x.STATUS).toUpperCase() === "AKTIF" &&
+      Number(x.SISA_HAK || 0) > 0
+    );
+    if (!rights.length) throw new Error("Hak promo sudah habis atau sudah pernah diklaim.");
+    if (rights.some(x => String(x.ID_PENGAMBILAN || "").trim())) {
+      throw new Error("Hak promo ini sudah memiliki transaksi pengambilan.");
+    }
+
+    const id = nextOrderId_();
+    const now = new Date();
+    const txSh = ss.getSheetByName("TRANSAKSI");
+    const detailSh = ss.getSheetByName("DETAIL_TRANSAKSI");
+    const qty = rights.reduce((sum, x) => sum + (Number(x.SISA_HAK) || 0), 0);
+    const tx = {
+      ID_TRANSAKSI:id, WAKTU:now, JENIS:"OFFLINE", PLATFORM:"KASIR CARI HAK",
+      KODE_PESANAN:id, NAMA_PELANGGAN:rights[0].NAMA_PELANGGAN,
+      NO_TELEPON:rights[0].NO_TELEPON, SUBTOTAL:0, DISKON:0, TOTAL:0,
+      METODE_BAYAR:"HAK PROMO", STATUS_BAYAR:"SUDAH DIBAYAR",
+      STATUS_PESANAN:"BARU", CATATAN:"PENGAMBILAN KEEP PROMO · " + rights[0].KODE_PROMO,
+      DIBUAT_OLEH:staff, MODE_PENGERJAAN:"ANTREAN", UANG_DITERIMA:0,
+      KEMBALIAN:0, KODE_PROMO:rights[0].KODE_PROMO, NAMA_PROMO:rights[0].NAMA_PROMO
+    };
+    const th = txSh.getRange(1,1,1,txSh.getLastColumn()).getValues()[0].map(String);
+    txSh.appendRow(th.map(h => tx[h] !== undefined ? tx[h] : ""));
+    const dh = detailSh.getRange(1,1,1,detailSh.getLastColumn()).getValues()[0].map(String);
+    const detailRows = rights.map((x,i) => {
+      const q = Number(x.SISA_HAK) || 0;
+      const o = {
+        ID_DETAIL:id + "-" + (i+1), ID_TRANSAKSI:id, SKU:x.SKU,
+        NAMA_PRODUK:x.NAMA_MENU, HARGA:0, QTY:q,
+        CATATAN:"KLAIM KEEP PROMO " + x.KODE_PROMO, TOTAL_BARIS:0
+      };
+      return dh.map(h => o[h] !== undefined ? o[h] : "");
+    });
+    if (detailRows.length) {
+      detailSh.getRange(detailSh.getLastRow()+1,1,detailRows.length,dh.length).setValues(detailRows);
+    }
+    rights.forEach(x => {
+      const row = findRow_(rightsSh,"ID_HAK",x.ID_HAK);
+      if (!row) throw new Error("Baris hak promo tidak ditemukan: " + x.ID_HAK);
+      setCellByHeader_(rightsSh,row,"QTY_TERPAKAI",(Number(x.QTY_TERPAKAI)||0)+(Number(x.SISA_HAK)||0));
+      setCellByHeader_(rightsSh,row,"SISA_HAK",0);
+      setCellByHeader_(rightsSh,row,"STATUS","HABIS");
+      setCellByHeader_(rightsSh,row,"ID_PENGAMBILAN",id);
+    });
     log_("HAK PROMO DIKLAIM",id,rights[0].NAMA_PELANGGAN+" · "+rights[0].KODE_PROMO+" · "+qty+" item");
     return {ok:true,id:id,items:qty};
-  } finally {lock.releaseLock();}
+  } finally {
+    if (lockAcquired) lock.releaseLock();
+  }
 }
 
 function updateOrderStatus(id, status) {
@@ -770,7 +810,7 @@ function updateOrderStatus(id, status) {
     }
     log_("STATUS PESANAN",id,status);
     return true;
-  } finally { if (lockAcquired) lock.releaseLock(); }
+  } finally { lock.releaseLock(); }
 }
 
 function releaseScheduledOrder(id,ownerToken) {
