@@ -534,11 +534,18 @@ class _PosHomeState extends State<PosHome> {
     try {
     final queued=await PosLocalStore.instance.list();
     for(final item in queued.where((e)=>e.status=='pending'||e.status=='failed')){
+      if (item.error?.contains('ID server berbeda') == true) {
+        await PosLocalStore.instance.mark(item.id,'blocked',error:item.error);
+        continue;
+      }
       if (!await PosLocalStore.instance.claim(item.id)) continue;
       try{
         final result=await api.call(item.action,item.payload);
         final serverId=(result['id']??item.id).toString();
-        if(serverId!=item.id) throw Exception('ID server berbeda ($serverId).');
+        if(serverId!=item.id) {
+          await PosLocalStore.instance.mark(item.id,'blocked',error:'ID server berbeda ($serverId). Perbarui/deploy Apps Script sebelum mengirim ulang.');
+          continue;
+        }
         if(item.payload['promoId'] != null && item.payload['promoId'].toString().isNotEmpty) {
           final promo = promos.where((p)=>p['ID_PROMO'].toString()==item.payload['promoId'].toString()).firstOrNull;
           if(promo != null && (promo['JENIS_PROMO'] ?? '').toString().toUpperCase()=='SURPRISE') {
@@ -2143,12 +2150,19 @@ class _SyncQueuePageState extends State<SyncQueuePage> {
     try {
       final queued = await PosLocalStore.instance.list();
       for (final item in queued.where((e) => e.status == 'pending' || e.status == 'failed')) {
+        if (item.error?.contains('ID server berbeda') == true) {
+          await PosLocalStore.instance.mark(item.id,'blocked',error:item.error);
+          continue;
+        }
         if (!await PosLocalStore.instance.claim(item.id)) continue;
         await load();
         try {
           final result = await widget.api.call(item.action, item.payload);
           final serverId = (result['id'] ?? item.id).toString();
-          if (serverId != item.id) throw Exception('ID server berbeda ($serverId).');
+          if (serverId != item.id) {
+            await PosLocalStore.instance.mark(item.id,'blocked',error:'ID server berbeda ($serverId). Perbarui/deploy Apps Script sebelum mengirim ulang.');
+            continue;
+          }
           await PosLocalStore.instance.mark(item.id, 'synced');
         } catch (e) {
           await PosLocalStore.instance.mark(item.id, 'failed', error: e.toString());
@@ -2163,7 +2177,7 @@ class _SyncQueuePageState extends State<SyncQueuePage> {
   @override
   Widget build(BuildContext context) {
     final pending = items.where((e) => e.status == 'pending' || e.status == 'sending').length;
-    final failed = items.where((e) => e.status == 'failed').length;
+    final failed = items.where((e) => e.status == 'failed' || e.status == 'blocked').length;
     final synced = items.where((e) => e.status == 'synced').length;
     final Color stateColor = failed > 0 && synced > 0
         ? Colors.orange
@@ -2227,10 +2241,10 @@ class _SyncQueuePageState extends State<SyncQueuePage> {
                       child: ListTile(
                         leading: Icon(
                           item.status == 'synced' ? Icons.check_circle :
-                          item.status == 'failed' ? Icons.error :
+                          item.status == 'failed' || item.status == 'blocked' ? Icons.error :
                           Icons.cloud_upload,
                           color: item.status == 'synced' ? Colors.green :
-                          item.status == 'failed' ? Colors.red : Colors.blue,
+                          item.status == 'failed' || item.status == 'blocked' ? Colors.red : Colors.blue,
                         ),
                         title: Text(item.id),
                         subtitle: Text('${item.action} · ${item.status}${item.error == null ? '' : '\\n${item.error}'}'),
