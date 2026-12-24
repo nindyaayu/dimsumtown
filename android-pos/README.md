@@ -1,38 +1,35 @@
 # DIMSUMTOWN POS — Android
 
-Aplikasi Flutter Android untuk kasir DIMSUMTOWN. Aplikasi ini memakai Google Apps Script dan Google Sheets yang sudah digunakan oleh sistem lama; database tidak dibuat ulang.
+Aplikasi Flutter Android untuk kasir DIMSUMTOWN. Google Sheets tetap menjadi database pusat; transaksi Android disimpan terlebih dahulu di SQLite.
 
-## Fitur awal
-- Katalog menu dan kategori dari master data GAS.
-- Keranjang belanja, pemilihan petugas, pembayaran tunai/QRIS/transfer.
-- Simpan transaksi melalui fungsi backend `saveCashierOrder`.
-- Pengaturan URL GAS dan token API.
-- Pairing printer Bluetooth yang sudah dipairing di Android.
-- Profil lebar struk 58, 78, 80, dan 88 mm.
-- Test print dan cetak otomatis setelah transaksi.
+## Alur transaksi lokal
+- Checkout menyimpan snapshot transaksi ke tabel `local_transactions` dan payload ke `sync_outbox` dalam satu transaksi SQLite.
+- Nota ditampilkan dari snapshot lokal tanpa menunggu Apps Script.
+- Outbox mengirim ulang transaksi tertunda ketika koneksi tersedia (listener konektivitas dan retry berkala).
+- Baris lokal tidak dihapus setelah gagal; status pending/sending/failed/synced dapat ditinjau melalui halaman Sinkronisasi.
+
+## Kontrak backend Android
+1. Tambahkan `backend/AndroidApi.gs` ke project Apps Script yang sama dengan `backend/Code.gs`.
+2. Konfigurasikan Script Property `ANDROID_API_TOKEN`, lalu deploy ulang Web App.
+3. Android mengirim `clientTransactionId` dengan format `DT-<epoch-ms>-<6-digit-suffix>`.
+4. Handler `saveCashierOrderIdempotent` memeriksa ID tersebut di sheet TRANSAKSI sebelum membuat transaksi. Retry memakai ID yang sama.
+5. Untuk pembelian Surprise, backend yang sama tetap membuat transaksi, detail, pembayaran, dan seluruh baris HAK_SURPRISE dalam satu operasi terkunci. Jangan mengganti jalur ini dengan insert transaksi generik.
 
 ## Menjalankan
-1. Pasang Flutter SDK stabil dan Android Studio.
-2. Dari folder `android-pos`, jalankan `flutter create --platforms=android .` untuk membuat folder native Android.
-3. Tambahkan permission Bluetooth berikut ke `android/app/src/main/AndroidManifest.xml`, di dalam tag `manifest`:
-   ```xml
-   <uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
-   <uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
-   <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
-   ```
-4. Jalankan `flutter pub get`.
-5. Jalankan `flutter run` atau `flutter build apk --release`.
+Dari folder `android-pos`:
+```bash
+flutter pub get
+flutter analyze
+flutter test
+flutter build apk --release
+```
 
-## Konfigurasi backend
-1. Tambahkan kode API Android dari `backend/AndroidApi.gs` ke project Apps Script yang sama.
-2. Di Apps Script > Project Settings > Script Properties, buat properti `ANDROID_API_TOKEN` dengan token acak panjang yang hanya disimpan di perangkat kasir.
-3. Deploy sebagai Web App dengan akses yang sesuai untuk operasional. Jangan membagikan token di repositori publik.
-4. Masukkan URL Web App dan token pada menu Pengaturan aplikasi.
+CI build Android tersedia melalui GitHub Actions pada branch pengembangan ini.
 
-## Printer
-Paket Bluetooth menggunakan daftar perangkat yang telah dipairing pada pengaturan Bluetooth Android. Aplikasi tidak dapat menjamin semua printer 58/78/80/88 mm kompatibel; printer harus mendukung ESC/POS dan Bluetooth Classic SPP. Ukuran 78/88 mm menggunakan profil jumlah karakter yang dapat disesuaikan, lalu wajib diuji dengan test print pada unit printer sebenarnya.
-
-## Batasan tahap ini
-- Belum ada APK siap pasang yang dikompilasi dan diuji pada perangkat fisik.
-- Token API harus dikonfigurasi di Apps Script sebelum aplikasi dapat mengakses database.
-- Fitur promo Surprise, histori lengkap, login Owner, dan laporan akan disambungkan pada tahap berikutnya setelah alur transaksi dasar tervalidasi.
+## Catatan sebelum dipakai produksi
+- Perubahan backend hanya berada pada branch ini. Salin/deploy Apps Script setelah review dan pengujian staging; jangan langsung mengganti project produksi.
+- Build CI atau APK sukses tidak membuktikan integritas data. Uji transaksi reguler, promo Langsung, Surprise, kirim ulang setelah respons timeout, serta pemulihan jaringan dengan spreadsheet uji.
+- Snapshot offline untuk harga promo, daftar menu, dan validitas promo bergantung pada master data terakhir yang berhasil diunduh. Validasi harga/masa aktif tetap dilakukan server saat sinkronisasi. Jangan menganggap transaksi promo offline final sampai konfirmasi server diterima.
+- Proses sinkronisasi saat aplikasi berjalan sudah tersedia. WorkManager/background sync ketika aplikasi ditutup belum dipasang.
+- Transaksi lokal yang sudah synced tetap disimpan untuk riwayat lokal; tidak dihapus otomatis.
+- Jangan mengaktifkan aplikasi pada kasir operasional sebelum CI, pengujian Apps Script staging, dan verifikasi data transaksi serta hak Surprise berhasil.
