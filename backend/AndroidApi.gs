@@ -18,9 +18,6 @@ function doPost(e) {
     var result;
 
     switch (action) {
-      case "getCashierMasterData":
-        result = getCashierMasterData();
-        break;
       case "ownerLogin":
         result = verifyOwnerPin(String(payload.pin || ""));
         break;
@@ -83,6 +80,9 @@ function doPost(e) {
         break;
       case "saveCashierOrder":
         result = saveCashierOrderIdempotent(payload);
+        break;
+      case "getCashierMasterData":
+        result = getCashierMasterData();
         break;
       case "scheduleSurprisePickup":
         result = scheduleSurprisePickup(payload);
