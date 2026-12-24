@@ -3,13 +3,13 @@ name: Build DIMSUMTOWN Android APK
 on:
   push:
     branches:
-      - android-pos
+      - offline-first-payment-outbox
     paths:
       - "android-pos/**"
       - ".github/workflows/android-apk.yml"
   pull_request:
     branches:
-      - android-pos
+      - offline-first-payment-outbox
     paths:
       - "android-pos/**"
       - ".github/workflows/android-apk.yml"
