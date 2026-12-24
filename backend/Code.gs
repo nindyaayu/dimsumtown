@@ -556,21 +556,22 @@ function saveOrder(payload) {
 }
 
 
-// Retry-safe API: lock, check stable client ID, and create exactly once.
+// Retry-safe API. The same client ID is reused for every retry.
 function saveCashierOrderIdempotent(payload) {
   payload=Object.assign({},payload||{});
   const clientId=String(payload.clientTransactionId||payload.transactionId||"").trim();
-  if(!/^DT-[A-Za-z0-9-]{12,80}$/.test(clientId)) throw new Error("ID transaksi perangkat tidak valid.");
-  const lock=LockService.getScriptLock(); lock.waitLock(20000);
+  if(!/^DT-[0-9]{13}-[0-9]{6}$/.test(clientId)) throw new Error("ID transaksi perangkat tidak valid.");
+  const lock=LockService.getScriptLock();
+  lock.waitLock(20000);
   try{
     const sh=getDb_().getSheetByName("TRANSAKSI");
-    const row=findRow_(sh,"ID_TRANSAKSI",clientId);
-    if(row){
-      const order=readObjects_(sh).find(x=>String(x.ID_TRANSAKSI)===clientId)||{};
-      const details=readObjects_(getDb_().getSheetByName("DETAIL_TRANSAKSI")).filter(x=>String(x.ID_TRANSAKSI)===clientId);
-      return {ok:true,id:clientId,total:Number(order.TOTAL)||0,change:Number(order.KEMBALIAN)||0,
-        amountReceived:Number(order.UANG_DITERIMA)||0,duplicate:true,
-        items:details.map(x=>({NAMA_PRODUK:x.NAMA_PRODUK,QTY:Number(x.QTY)||0,HARGA:Number(x.HARGA)||0,TOTAL_BARIS:Number(x.TOTAL_BARIS)||0}))};
+    const existing=findRow_(sh,"ID_TRANSAKSI",clientId);
+    if(existing){
+      const tx=readObjects_(sh).find(x=>String(x.ID_TRANSAKSI)===clientId)||{};
+      const detail=readObjects_(getDb_().getSheetByName("DETAIL_TRANSAKSI")).filter(x=>String(x.ID_TRANSAKSI)===clientId);
+      return {ok:true,id:clientId,total:Number(tx.TOTAL)||0,change:Number(tx.KEMBALIAN)||0,
+        amountReceived:Number(tx.UANG_DITERIMA)||0,duplicate:true,
+        items:detail.map(x=>({NAMA_PRODUK:x.NAMA_PRODUK,QTY:Number(x.QTY)||0,HARGA:Number(x.HARGA)||0,TOTAL_BARIS:Number(x.TOTAL_BARIS)||0}))};
     }
     payload._clientTransactionId=clientId;
     return saveCashierOrder(payload);
