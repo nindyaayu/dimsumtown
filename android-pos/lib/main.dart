@@ -2139,7 +2139,9 @@ class _SyncQueuePageState extends State<SyncQueuePage> {
         await PosLocalStore.instance.mark(item.id, 'sending');
         await load();
         try {
-          await widget.api.call(item.action, item.payload);
+          final result = await widget.api.call(item.action, item.payload);
+          final serverId = (result['id'] ?? item.id).toString();
+          if (serverId != item.id) throw Exception('ID server berbeda ($serverId).');
           await PosLocalStore.instance.mark(item.id, 'synced');
         } catch (e) {
           await PosLocalStore.instance.mark(item.id, 'failed', error: e.toString());
