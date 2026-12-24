@@ -39,6 +39,33 @@ function doPost(e) {
       case "ownerSetPromoStatus":
         result = setPromoStatus(String(payload.id || ""), String(payload.status || ""), String(payload.ownerToken || ""));
         break;
+      case "ownerUpdatePromo":
+        result = updatePromo(payload, String(payload.ownerToken || ""));
+        break;
+      case "ownerGetPromoRights":
+        result = ownerGetPromoRights(String(payload.ownerToken || ""));
+        break;
+      case "findSurpriseRights":
+        result = {rights: findSurpriseRights(String(payload.phone || ""))};
+        break;
+      case "ownerKeepPromo":
+        result = ownerKeepPromo(String(payload.ownerToken || ""), payload);
+        break;
+      case "findAllPromoRights":
+        result = {rights: findAllPromoRights(String(payload.phone || ""))};
+        break;
+      case "schedulePromoPickup":
+        result = schedulePromoPickup(payload);
+        break;
+      case "findPromoRights":
+        result = {rights: findPromoRights(String(payload.phone || ""))};
+        break;
+      case "claimPromoRights":
+        result = claimPromoRights(payload);
+        break;
+      case "ownerCreateOnlineOrder":
+        result = ownerCreateOnlineOrder(String(payload.ownerToken || ""), payload);
+        break;
       case "ownerUpdateOrderStatus":
         result = ownerUpdateOrderStatus(String(payload.ownerToken || ""), String(payload.id || ""), String(payload.status || ""));
         break;

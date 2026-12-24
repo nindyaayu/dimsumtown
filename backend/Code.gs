@@ -1,3 +1,16 @@
+function normalizePhoneForStorage_(value) {
+  const digits = String(value || "").replace(/\D/g, "");
+  if (digits.startsWith("62")) return "0" + digits.slice(2);
+  if (digits.startsWith("8")) return "0" + digits;
+  return digits;
+}
+function normalizePhoneKey_(value) {
+  let digits = String(value || "").replace(/\D/g, "");
+  if (digits.startsWith("0")) digits = "62" + digits.slice(1);
+  else if (digits.startsWith("8")) digits = "62" + digits;
+  return digits;
+}
+
 const SPREADSHEET_ID = "1Pmiquz5l3hipxgM-MoqAfEixCA7nNSQFLzqO-WQBOTs";
 const TZ = "Asia/Jakarta";
 
@@ -12,6 +25,7 @@ const SHEETS = {
   PROMO: ["ID_PROMO","NAMA_PROMO","JENIS_PROMO","HARGA_PAKET","TANGGAL_MULAI","TANGGAL_SELESAI","STATUS","KETERANGAN","DIBUAT_PADA","KODE_PROMO"],
   DETAIL_PROMO: ["ID_DETAIL_PROMO","ID_PROMO","SKU","NAMA_MENU","QTY","HARGA_NORMAL","JENIS_PENAWARAN","HARGA_PROMO","PERAN"] ,
   HAK_SURPRISE: ["ID_HAK","ID_PEMBELIAN","ID_PROMO","NAMA_PROMO","NAMA_PELANGGAN","NO_TELEPON","SKU","NAMA_MENU","QTY_AWAL","QTY_TERPAKAI","SISA_HAK","STATUS","DIBUAT_PADA"],
+  HAK_PROMO: ["ID_HAK","ID_PEMBELIAN","ID_PROMO","KODE_PROMO","NAMA_PROMO","NAMA_PELANGGAN","NO_TELEPON","SKU","NAMA_MENU","HARGA_SATUAN","QTY_AWAL","QTY_TERPAKAI","SISA_HAK","STATUS","DIBUAT_PADA","ID_PENGAMBILAN"],
   RIWAYAT_PENGAMBILAN: ["ID_PENGAMBILAN","ID_HAK","NO_TELEPON","NAMA_PELANGGAN","SKU","NAMA_MENU","QTY_DIMINTA","TANGGAL_AMBIL","WAKTU_AMBIL","STATUS","DIKONFIRMASI_OLEH","DIBUAT_PADA","WAKTU_SELESAI","CATATAN"]
 };
 
@@ -63,6 +77,17 @@ function assertOwnerSession_(token) {
   if(!token || CacheService.getScriptCache().get("OWNER_SESSION_"+String(token))!=="1")
     throw new Error("Sesi Owner berakhir. Silakan masukkan PIN kembali.");
 }
+function ownerCreateOnlineOrder(token, payload) {
+  assertOwnerSession_(token);
+  payload = Object.assign({}, payload || {});
+  payload.type = "ONLINE";
+  payload.platform = "OWNER MANUAL";
+  payload.createdBy = "OWNER";
+  payload.customerPhone = normalizePhoneForStorage_(payload.customerPhone);
+  if (!payload.method) payload.method = "Tunai";
+  if (!payload.pickupMode) payload.pickupMode = "QUEUE";
+  return saveOrder(payload);
+}
 function ownerUpdateOrderStatus(token,id,status) {
   assertOwnerSession_(token); return updateOrderStatus(id,status);
 }
@@ -101,6 +126,16 @@ function setupDatabase() {
   [["KAPASITAS_SLOT","5"],["DURASI_SLOT_MENIT","30"],["NAMA_OUTLET","DIMSUMTOWN"],["MATA_UANG","IDR"],["ALARM_BARU_MENIT","10"],["ALARM_DIPROSES_MENIT","30"],["ALARM_SIAP_DIAMBIL_MENIT","15"],["DAFTAR_PETUGAS","Owner"]].forEach(row => {
     if (existingKeys.indexOf(row[0]) === -1) settings.appendRow(row);
   });
+  // Set phone columns to plain text before future writes, preserving leading zeroes.
+  ["TRANSAKSI","HAK_SURPRISE","HAK_PROMO","RIWAYAT_PENGAMBILAN"].forEach(name => {
+    const sh=ss.getSheetByName(name);
+    if(sh){
+      const headers=sh.getRange(1,1,1,sh.getLastColumn()).getValues()[0].map(String);
+      const col=headers.indexOf("NO_TELEPON")+1;
+      if(col) sh.getRange(1,col,sh.getMaxRows(),1).setNumberFormat("@");
+    }
+  });
+  repairPhoneNumberColumns_();
   installRegularMenuDIMSUMTOWN_();
   clearCashierMasterCache_();
   return "Database siap. Header lama dipertahankan dan kolom yang kurang ditambahkan.";
@@ -225,6 +260,37 @@ function getActiveCashierPromos_() {
   return readObjects_(getDb_().getSheetByName("PROMO"))
     .filter(p=>["LANGSUNG","SURPRISE"].includes(String(p.JENIS_PROMO).toUpperCase()) && promoIsCurrentlyValid_(p,today))
     .map(p=>Object.assign({},p,{items:details.filter(d=>String(d.ID_PROMO)===String(p.ID_PROMO))}));
+}
+
+function updatePromo(payload,ownerToken) {
+  assertOwnerSession_(ownerToken);
+  payload=payload||{};
+  const id=String(payload.id||"").trim();
+  const name=String(payload.name||"").trim().toUpperCase();
+  const code=String(payload.code||"").trim().toUpperCase().replace(/\s+/g,"");
+  const start=String(payload.start||"").trim();
+  const end=String(payload.end||"").trim();
+  const note=String(payload.note||"").trim().toUpperCase();
+  if(!id||!name) throw new Error("ID dan nama promo wajib diisi.");
+  if(!/^[A-Z0-9_-]{3,24}$/.test(code)) throw new Error("Kode promo wajib 3-24 karakter (huruf, angka, - atau _).");
+  if(start&&end&&start>end) throw new Error("Tanggal akhir tidak boleh sebelum tanggal mulai.");
+  const sh=getDb_().getSheetByName("PROMO");
+  const row=findRow_(sh,"ID_PROMO",id);
+  if(!row) throw new Error("Promo tidak ditemukan.");
+  const rows=readObjects_(sh);
+  if(rows.some(p=>String(p.ID_PROMO)!==id&&String(p.KODE_PROMO||"").toUpperCase()===code)) throw new Error("Kode promo sudah digunakan promo lain.");
+  const type=String(getCellByHeader_(sh,row,"JENIS_PROMO")||"").toUpperCase();
+  const price=Number(payload.packagePrice||0);
+  if(type==="SURPRISE"&&(!Number.isFinite(price)||price<=0)) throw new Error("Harga paket Surprise wajib lebih dari nol.");
+  setCellByHeader_(sh,row,"NAMA_PROMO",name);
+  setCellByHeader_(sh,row,"KODE_PROMO",code);
+  setCellByHeader_(sh,row,"TANGGAL_MULAI",start);
+  setCellByHeader_(sh,row,"TANGGAL_SELESAI",end);
+  setCellByHeader_(sh,row,"KETERANGAN",note);
+  if(type==="SURPRISE") setCellByHeader_(sh,row,"HARGA_PAKET",price);
+  clearCashierMasterCache_();
+  log_("PROMO DIPERBARUI",id,code+" · "+name);
+  return true;
 }
 
 function setPromoStatus(id,status,ownerToken) {
@@ -371,7 +437,7 @@ function estimatePickupTime_(activeCount, config, now) {
 }
 function saveOrder(payload) {
   const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  let lockAcquired = false;
   try {
     if (!payload || !payload.customer || ((!payload.items || !payload.items.length) && !payload.promoId)) throw new Error("Nama pelanggan dan produk atau promo wajib diisi.");
     const ss = getDb_();
@@ -420,13 +486,14 @@ function saveOrder(payload) {
       const promoDetails = readObjects_(ss.getSheetByName("DETAIL_PROMO")).filter(x => String(x.ID_PROMO) === String(promo.ID_PROMO));
       if (!promoDetails.length) throw new Error("Detail promo belum tersedia.");
       if (String(promo.JENIS_PROMO).toUpperCase() === "SURPRISE") {
-        const phone = String(payload.customerPhone || "").replace(/\D/g, "");
+        const phone = normalizePhoneForStorage_(payload.customerPhone);
         if (phone.length < 9) throw new Error("Nomor WhatsApp wajib diisi untuk membeli Paket Surprise.");
         const price = Number(promo.HARGA_PAKET || 0);
         if (!Number.isFinite(price) || price <= 0) throw new Error("Harga Paket Surprise tidak valid.");
         // Pembelian Surprise selalu menunggu konfirmasi Owner sebelum hak dapat digunakan.
         const surprisePayStatus = "MENUNGGU VERIFIKASI";
-        const id = nextOrderId_(), now = new Date();
+        lock.waitLock(20000); lockAcquired = true;
+    const id = nextOrderId_(), now = new Date();
         const tx = {ID_TRANSAKSI:id,WAKTU:now,JENIS:"SURPRISE",PLATFORM:String(payload.platform||"ORDER ONLINE"),KODE_PESANAN:id,NAMA_PELANGGAN:String(payload.customer),NO_TELEPON:phone,ALAMAT:"",SUBTOTAL:price,DISKON:0,TOTAL:price,METODE_BAYAR:paymentMethod,STATUS_BAYAR:surprisePayStatus,STATUS_PESANAN:"DISIMPAN",CATATAN:"PEMBELIAN PAKET SURPRISE · DISIMPAN UNTUK PENGAMBILAN",DIBUAT_OLEH:"ORDER ONLINE",TANGGAL_AMBIL:"",WAKTU_AMBIL:"",MODE_PENGERJAAN:"KEEP_SURPRISE",UANG_DITERIMA:0,KEMBALIAN:0,KODE_PROMO:promo.KODE_PROMO||"",NAMA_PROMO:promo.NAMA_PROMO||""};
         appendObject_("TRANSAKSI", tx);
         const rights = promoDetails.map(it => {
@@ -458,13 +525,14 @@ function saveOrder(payload) {
     });
     if(!items.length) throw new Error("Pilih minimal satu menu atau promo.");
     const subtotal = items.reduce((s,x)=>s+x.line,0);
+    lock.waitLock(20000); lockAcquired = true;
     const id = nextOrderId_();
     const mode = isScheduled ? "MENDEKATI" : "ANTREAN";
     const orderStatus = isScheduled && mode === "MENDEKATI" ? "TERJADWAL" : "BARU";
     const tx = {
       ID_TRANSAKSI:id, WAKTU:new Date(), JENIS:orderType,
       PLATFORM:String(payload.platform||""), KODE_PESANAN:id, NAMA_PELANGGAN:String(payload.customer),
-      NO_TELEPON:orderType==="ONLINE"?String(payload.customerPhone||""):"",
+      NO_TELEPON:orderType==="ONLINE"?normalizePhoneForStorage_(payload.customerPhone):"",
       ALAMAT:orderType==="ONLINE"?String(payload.customerAddress||""):"",
       SUBTOTAL:subtotal, DISKON:0, TOTAL:subtotal, METODE_BAYAR:paymentMethod,
       STATUS_BAYAR:payStatus, STATUS_PESANAN:orderStatus, CATATAN:String(payload.note||""),
@@ -483,14 +551,14 @@ function saveOrder(payload) {
     const receiptItems = items.map(it=>({NAMA_PRODUK:it.name,QTY:it.qty,TOTAL_BARIS:it.line}));
     return {ok:true,id:id,total:subtotal,status:orderStatus,paymentStatus:payStatus,order:receiptOrder,items:receiptItems};
   } finally {
-    lock.releaseLock();
+    if (lockAcquired) lock.releaseLock();
   }
 }
 
 
 function saveCashierOrder(payload) {
   const lock = LockService.getScriptLock();
-  lock.waitLock(20000);
+  let lockAcquired = false;
   try {
     if (!payload || !String(payload.createdBy || "").trim()) throw new Error("Pilih nama petugas terlebih dahulu.");
     const ss=getDb_(), txSh=ss.getSheetByName("TRANSAKSI"), detailSh=ss.getSheetByName("DETAIL_TRANSAKSI");
@@ -504,17 +572,18 @@ function saveCashierOrder(payload) {
       sourceItems=readObjects_(ss.getSheetByName("DETAIL_PROMO")).filter(d=>String(d.ID_PROMO)===String(promo.ID_PROMO));
       if(!sourceItems.length) throw new Error("Isi promo tidak ditemukan.");
       if(String(promo.JENIS_PROMO).toUpperCase()==="SURPRISE") {
-        const phone=String(payload.phone||"").replace(/\D/g,"");
+        const phone=normalizePhoneForStorage_(payload.phone);
         if(phone.length<8) throw new Error("Nomor WhatsApp wajib diisi untuk pembelian Paket Surprise.");
         const price=Number(promo.HARGA_PAKET||0);
         if(!Number.isFinite(price)||price<=0) throw new Error("Harga Paket Surprise tidak valid.");
         const method=String(payload.method||"Tunai");
         const received=method.toLowerCase()==="tunai"?Number(payload.amountReceived):price;
         if(!Number.isFinite(received)||received<price) throw new Error("Uang diterima kurang dari harga Paket Surprise.");
+        lock.waitLock(20000); lockAcquired = true;
         const now=new Date(), id=nextOrderId_(), change=Math.max(0,received-price);
-        const customer=String(payload.customer||"Pelanggan Surprise").trim();
+        const customer=String(payload.customer||"Pelanggan Surprise").trim().toUpperCase();
         const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"OFFLINE",PLATFORM:"KASIR",KODE_PESANAN:id,NAMA_PELANGGAN:customer,NO_TELEPON:phone,SUBTOTAL:price,DISKON:0,TOTAL:price,METODE_BAYAR:method,STATUS_BAYAR:"SUDAH DIBAYAR",STATUS_PESANAN:"DISIMPAN",CATATAN:"PEMBELIAN PAKET SURPRISE · HAK DISIMPAN",DIBUAT_OLEH:String(payload.createdBy).trim(),MODE_PENGERJAAN:"KEEP_SURPRISE",UANG_DITERIMA:received,KEMBALIAN:change,KODE_PROMO:promo.KODE_PROMO||"",NAMA_PROMO:promo.NAMA_PROMO||""};
-        const th=txSh.getRange(1,1,1,txSh.getLastColumn()).getValues()[0].map(String);txSh.appendRow(th.map(h=>tx[h]!==undefined?tx[h]:""));
+        const th=txSh.getRange(1,1,1,txSh.getLastColumn()).getValues()[0].map(String);formatPhoneColumnAsText_(txSh);txSh.appendRow(th.map(h=>tx[h]!==undefined?tx[h]:""));
         const detailHeaders=detailSh.getRange(1,1,1,detailSh.getLastColumn()).getValues()[0].map(String);
         const rightRows=[];
         sourceItems.forEach((it,i)=>{
@@ -556,6 +625,7 @@ function saveCashierOrder(payload) {
     const method=String(payload.method||"Tunai");
     const received=method.toLowerCase()==="tunai"?Number(payload.amountReceived):total;
     if(!Number.isFinite(received)||received<total) throw new Error("Uang diterima kurang dari total transaksi.");
+    lock.waitLock(20000); lockAcquired = true;
     const change=Math.max(0,received-total),id=nextOrderId_(),now=new Date();
     const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"OFFLINE",PLATFORM:"KASIR",KODE_PESANAN:id,NAMA_PELANGGAN:String(payload.customer||"Pelanggan Offline"),SUBTOTAL:total,DISKON:0,TOTAL:total,METODE_BAYAR:method,STATUS_BAYAR:"SUDAH DIBAYAR",STATUS_PESANAN:"BARU",CATATAN:String(payload.note||""),DIBUAT_OLEH:String(payload.createdBy).trim(),TANGGAL_AMBIL:"",WAKTU_AMBIL:"",MODE_PENGERJAAN:"ANTREAN",UANG_DITERIMA:received,KEMBALIAN:change,BUKTI_BAYAR:"",KODE_PROMO:promo?promo.KODE_PROMO:"",NAMA_PROMO:promo?promo.NAMA_PROMO:""};
     const txHeaders=txSh.getRange(1,1,1,txSh.getLastColumn()).getValues()[0].map(String);
@@ -565,7 +635,100 @@ function saveCashierOrder(payload) {
     if(detailRows.length)detailSh.getRange(detailSh.getLastRow()+1,1,detailRows.length,detailHeaders.length).setValues(detailRows);
     log_("PESANAN KASIR",id,promo?"Promo "+promo.KODE_PROMO+" digunakan":"Transaksi offline dibayar lunas");
     return {ok:true,id,total,change,staff:tx.DIBUAT_OLEH,promoCode:promo?promo.KODE_PROMO:"",promoName:promo?promo.NAMA_PROMO:"",items:items.map(x=>({NAMA_PRODUK:x.name,QTY:x.qty,HARGA:x.price,TOTAL_BARIS:x.line,CATATAN:x.note}))};
-  } finally { lock.releaseLock(); }
+  } finally { if (lockAcquired) lock.releaseLock(); }
+}
+
+
+/* ===== HAK PROMO KHUSUS: dibeli Owner, diklaim melalui Kasir > Cari Hak ===== */
+function ownerKeepPromo(token,payload) {
+  assertOwnerSession_(token);
+  const lock=LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    payload=payload||{};
+    const phone=normalizePhoneForStorage_(payload.phone);
+    const customer=String(payload.customer||"").trim().toUpperCase();
+    const staff="OWNER";
+    if(customer.length<2) throw new Error("Nama pelanggan wajib diisi.");
+    if(phone.length<8) throw new Error("Nomor telepon/WhatsApp wajib diisi.");
+    const ss=getDb_();
+    let hakPromoSh=ss.getSheetByName("HAK_PROMO");
+    if(!hakPromoSh){hakPromoSh=ss.insertSheet("HAK_PROMO");hakPromoSh.getRange(1,1,1,SHEETS.HAK_PROMO.length).setValues([SHEETS.HAK_PROMO]);hakPromoSh.setFrozenRows(1);}
+    const promos=readObjects_(ss.getSheetByName("PROMO"));
+    const today=Utilities.formatDate(new Date(),TZ,"yyyy-MM-dd");
+    const promo=promos.find(p=>String(p.ID_PROMO)===String(payload.promoId));
+    if(!promo || !["LANGSUNG","SURPRISE"].includes(String(promo.JENIS_PROMO).toUpperCase()) || !promoIsCurrentlyValid_(promo,today))
+      throw new Error("Pilih promo aktif yang masih berlaku.");
+    const details=readObjects_(ss.getSheetByName("DETAIL_PROMO")).filter(x=>String(x.ID_PROMO)===String(promo.ID_PROMO));
+    if(!details.length) throw new Error("Komponen promo tidak ditemukan.");
+    const menu=readObjects_(ss.getSheetByName("MENU"));
+    const items=details.map(it=>{
+      const m=menu.find(x=>String(x.SKU)===String(it.SKU)&&String(x.STATUS).toUpperCase()==="AKTIF");
+      if(!m) throw new Error("Menu promo tidak aktif: "+it.SKU);
+      const qty=Math.max(1,Math.floor(Number(it.QTY)||1));
+      const role=String(it.PERAN||"BELI").toUpperCase();
+      const offer=String(it.JENIS_PENAWARAN||"HARGA_NORMAL").toUpperCase();
+      const price=role==="BONUS"?0:offer==="HARGA_KHUSUS"?Number(it.HARGA_PROMO):Number(m.HARGA);
+      if(!Number.isFinite(price)||price<0) throw new Error("Harga promo tidak valid.");
+      return {sku:m.SKU,name:m.NAMA,qty,price,line:qty*price,role};
+    });
+    const isSurprise=String(promo.JENIS_PROMO).toUpperCase()==="SURPRISE";
+    if(isSurprise) items.forEach(x=>{x.price=0;x.line=0;});
+    const total=isSurprise?Number(promo.HARGA_PAKET||0):items.reduce((s,x)=>s+x.line,0);
+    if(!Number.isFinite(total)||total<0) throw new Error("Total promo tidak valid.");
+    const method=String(payload.method||"Tunai");
+    const received=method.toLowerCase()==="tunai"?Number(payload.amountReceived):total;
+    if(!Number.isFinite(received)||received<total) throw new Error("Pembayaran kurang dari total promo.");
+    const now=new Date(),id=nextOrderId_(),change=Math.max(0,received-total);
+    const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"OFFLINE",PLATFORM:"OWNER KEEP PROMO",KODE_PESANAN:id,NAMA_PELANGGAN:customer,NO_TELEPON:phone,SUBTOTAL:total,DISKON:0,TOTAL:total,METODE_BAYAR:method,STATUS_BAYAR:"SUDAH DIBAYAR",STATUS_PESANAN:"DISIMPAN",CATATAN:"KEEP "+(isSurprise?"SURPRISE":"PROMO")+" · HAK DISIMPAN UNTUK DIJADWALKAN DI KASIR",DIBUAT_OLEH:staff,MODE_PENGERJAAN:"KEEP_PROMO",UANG_DITERIMA:received,KEMBALIAN:change,KODE_PROMO:promo.KODE_PROMO||"",NAMA_PROMO:promo.NAMA_PROMO||""};
+    const txSh=ss.getSheetByName("TRANSAKSI"), th=txSh.getRange(1,1,1,txSh.getLastColumn()).getValues()[0].map(String);
+    formatPhoneColumnAsText_(txSh);
+    txSh.appendRow(th.map(h=>tx[h]!==undefined?tx[h]:""));
+    const detailSh=ss.getSheetByName("DETAIL_TRANSAKSI"), dh=detailSh.getRange(1,1,1,detailSh.getLastColumn()).getValues()[0].map(String);
+    const dr=items.map((it,i)=>{const o={ID_DETAIL:id+"-"+(i+1),ID_TRANSAKSI:id,SKU:it.sku,NAMA_PRODUK:it.name,HARGA:it.price,QTY:it.qty,CATATAN:"KEEP PROMO "+promo.KODE_PROMO,TOTAL_BARIS:it.line};return dh.map(h=>o[h]!==undefined?o[h]:"");});
+    if(dr.length)detailSh.getRange(detailSh.getLastRow()+1,1,dr.length,dh.length).setValues(dr);
+    appendObjectsBatch_("HAK_PROMO",items.map(it=>({ID_HAK:"HP-"+Utilities.getUuid().replace(/-/g,"").slice(0,10).toUpperCase(),ID_PEMBELIAN:id,ID_PROMO:promo.ID_PROMO,KODE_PROMO:promo.KODE_PROMO,NAMA_PROMO:promo.NAMA_PROMO,NAMA_PELANGGAN:customer,NO_TELEPON:phone,SKU:it.sku,NAMA_MENU:it.name,HARGA_SATUAN:it.price,QTY_AWAL:it.qty,QTY_TERPAKAI:0,SISA_HAK:it.qty,STATUS:"AKTIF",DIBUAT_PADA:now,ID_PENGAMBILAN:""})));
+    appendObject_("PEMBAYARAN",{ID_PEMBAYARAN:"BYR-"+Utilities.getUuid().slice(0,8),ID_TRANSAKSI:id,WAKTU:now,METODE:method,NOMINAL:total,STATUS:"SUDAH DIBAYAR",UANG_DITERIMA:received,KEMBALIAN:change});
+    log_("KEEP PROMO DIBUAT",id,customer+" · "+phone+" · "+promo.KODE_PROMO);
+    return {ok:true,id:id,total:total,change:change,rightsCreated:items.length};
+  } finally {lock.releaseLock();}
+}
+function findPromoRights(phone) {
+  const q=normalizePhoneKey_(phone);
+  if(q.length<8) throw new Error("Masukkan nomor telepon/WhatsApp yang valid.");
+  const ss=getDb_();
+  let sh=ss.getSheetByName("HAK_PROMO");
+  if(!sh){sh=ss.insertSheet("HAK_PROMO");sh.getRange(1,1,1,SHEETS.HAK_PROMO.length).setValues([SHEETS.HAK_PROMO]);sh.setFrozenRows(1);}
+  const rows=readObjects_(sh);
+  const matches=rows.filter(x=>{const p=normalizePhoneKey_(x.NO_TELEPON);return p===q||p.endsWith(q)||q.endsWith(p);})
+    .filter(x=>Number(x.SISA_HAK||0)>0 && String(x.STATUS||"").toUpperCase()==="AKTIF");
+  const groups={};
+  matches.forEach(x=>{const id=String(x.ID_PEMBELIAN);if(!groups[id])groups[id]={idPembelian:id,nama:x.NAMA_PELANGGAN,phone:x.NO_TELEPON,namaPromo:x.NAMA_PROMO,kodePromo:x.KODE_PROMO,items:[]};groups[id].items.push({idHak:x.ID_HAK,sku:x.SKU,namaMenu:x.NAMA_MENU,qtyAwal:Number(x.QTY_AWAL)||0,terpakai:Number(x.QTY_TERPAKAI)||0,sisa:Number(x.SISA_HAK)||0});});
+  return Object.keys(groups).map(k=>groups[k]);
+}
+function claimPromoRights(payload) {
+  const lock=LockService.getScriptLock();lock.waitLock(20000);
+  try {
+    payload=payload||{};
+    const purchase=String(payload.idPembelian||"");
+    const staff=String(payload.staff||"Kasir").trim();
+    if(!purchase) throw new Error("Pilih hak promo yang akan diambil.");
+    const ss=getDb_(), rightsSh=ss.getSheetByName("HAK_PROMO");
+    const rights=readObjects_(rightsSh).filter(x=>String(x.ID_PEMBELIAN)===purchase && String(x.STATUS).toUpperCase()==="AKTIF" && Number(x.SISA_HAK||0)>0);
+    if(!rights.length) throw new Error("Hak promo sudah habis atau sudah pernah diklaim.");
+    if(rights.some(x=>String(x.ID_PENGAMBILAN||"").trim())) throw new Error("Hak promo ini sudah memiliki transaksi pengambilan.");
+    lock.waitLock(20000); lockAcquired = true;
+        lock.waitLock(20000); lockAcquired = true;
+        const id=nextOrderId_(),now=new Date(),txSh=ss.getSheetByName("TRANSAKSI"),detailSh=ss.getSheetByName("DETAIL_TRANSAKSI");
+    const qty=rights.reduce((s,x)=>s+(Number(x.SISA_HAK)||0),0);
+    const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"OFFLINE",PLATFORM:"KASIR CARI HAK",KODE_PESANAN:id,NAMA_PELANGGAN:rights[0].NAMA_PELANGGAN,NO_TELEPON:rights[0].NO_TELEPON,SUBTOTAL:0,DISKON:0,TOTAL:0,METODE_BAYAR:"HAK PROMO",STATUS_BAYAR:"SUDAH DIBAYAR",STATUS_PESANAN:"BARU",CATATAN:"PENGAMBILAN KEEP PROMO · "+rights[0].KODE_PROMO,DIBUAT_OLEH:staff,MODE_PENGERJAAN:"ANTREAN",UANG_DITERIMA:0,KEMBALIAN:0,KODE_PROMO:rights[0].KODE_PROMO,NAMA_PROMO:rights[0].NAMA_PROMO};
+    const th=txSh.getRange(1,1,1,txSh.getLastColumn()).getValues()[0].map(String);txSh.appendRow(th.map(h=>tx[h]!==undefined?tx[h]:""));
+    const dh=detailSh.getRange(1,1,1,detailSh.getLastColumn()).getValues()[0].map(String);
+    const detailRows=rights.map((x,i)=>{const q=Number(x.SISA_HAK)||0,o={ID_DETAIL:id+"-"+(i+1),ID_TRANSAKSI:id,SKU:x.SKU,NAMA_PRODUK:x.NAMA_MENU,HARGA:0,QTY:q,CATATAN:"KLAIM KEEP PROMO "+x.KODE_PROMO,TOTAL_BARIS:0};return dh.map(h=>o[h]!==undefined?o[h]:"");});
+    detailSh.getRange(detailSh.getLastRow()+1,1,detailRows.length,dh.length).setValues(detailRows);
+    rights.forEach(x=>{const row=findRow_(rightsSh,"ID_HAK",x.ID_HAK);setCellByHeader_(rightsSh,row,"QTY_TERPAKAI",(Number(x.QTY_TERPAKAI)||0)+(Number(x.SISA_HAK)||0));setCellByHeader_(rightsSh,row,"SISA_HAK",0);setCellByHeader_(rightsSh,row,"STATUS","HABIS");setCellByHeader_(rightsSh,row,"ID_PENGAMBILAN",id);});
+    log_("HAK PROMO DIKLAIM",id,rights[0].NAMA_PELANGGAN+" · "+rights[0].KODE_PROMO+" · "+qty+" item");
+    return {ok:true,id:id,items:qty};
+  } finally {lock.releaseLock();}
 }
 
 function updateOrderStatus(id, status) {
@@ -588,7 +751,7 @@ function updateOrderStatus(id, status) {
     }
     log_("STATUS PESANAN",id,status);
     return true;
-  } finally { lock.releaseLock(); }
+  } finally { if (lockAcquired) lock.releaseLock(); }
 }
 
 function releaseScheduledOrder(id,ownerToken) {
@@ -706,11 +869,39 @@ function normalizeOrder_(o) {
   });
 }
 
+function formatPhoneColumnAsText_(sh) {
+  if(!sh) return;
+  const headers=sh.getRange(1,1,1,sh.getLastColumn()).getValues()[0].map(String);
+  const col=headers.indexOf("NO_TELEPON")+1;
+  if(col) sh.getRange(1,col,sh.getMaxRows(),1).setNumberFormat("@");
+}
+
+function repairPhoneNumberColumns_() {
+  const ss=getDb_();
+  ["TRANSAKSI","HAK_SURPRISE","HAK_PROMO","RIWAYAT_PENGAMBILAN"].forEach(name=>{
+    const sh=ss.getSheetByName(name); if(!sh||sh.getLastRow()<2)return;
+    const headers=sh.getRange(1,1,1,sh.getLastColumn()).getValues()[0].map(String);
+    const col=headers.indexOf("NO_TELEPON")+1; if(!col)return;
+    const range=sh.getRange(2,col,sh.getLastRow()-1,1);
+    const values=range.getValues().map(row=>{
+      const raw=row[0]; if(raw===""||raw===null)return [""];
+      const digits=String(raw).replace(/\\D/g,"");
+      if(digits.length<8)return [String(raw)];
+      return [normalizePhoneForStorage_(digits)];
+    });
+    range.setNumberFormat("@");
+    range.setValues(values);
+    sh.getRange(1,col,sh.getMaxRows(),1).setNumberFormat("@");
+  });
+}
+
 function appendObjectsBatch_(sheetName, objects) {
   if (!objects || !objects.length) return;
   const sh = getDb_().getSheetByName(sheetName);
   const headers = sh.getRange(1,1,1,sh.getLastColumn()).getValues()[0].map(String);
-  const rows = objects.map(obj => headers.map(h => obj[h] !== undefined ? obj[h] : ""));
+  const phoneCol=headers.indexOf("NO_TELEPON")+1;
+  if(phoneCol) sh.getRange(1,phoneCol,sh.getMaxRows(),1).setNumberFormat("@");
+  const rows = objects.map(obj => headers.map(h => obj[h] !== undefined ? (h==="NO_TELEPON" ? normalizePhoneForStorage_(obj[h]) : obj[h]) : ""));
   const start = sh.getLastRow() + 1;
   sh.getRange(start,1,rows.length,headers.length).setValues(rows);
 }
@@ -718,7 +909,9 @@ function appendObjectsBatch_(sheetName, objects) {
 function appendObject_(sheetName,obj) {
   const sh=getDb_().getSheetByName(sheetName);
   const headers=sh.getRange(1,1,1,sh.getLastColumn()).getValues()[0].map(String);
-  sh.appendRow(headers.map(h=>obj[h]!==undefined?obj[h]:""));
+  const phoneCol=headers.indexOf("NO_TELEPON")+1;
+  if(phoneCol) sh.getRange(1,phoneCol,sh.getMaxRows(),1).setNumberFormat("@");
+  sh.appendRow(headers.map(h=>obj[h]!==undefined?(h==="NO_TELEPON"?normalizePhoneForStorage_(obj[h]):obj[h]):""));
 }
 
 function findRow_(sh,header,value) {
@@ -800,9 +993,9 @@ function saveMenuItem(payload,ownerToken) {
   assertOwnerSession_(ownerToken);
   const sh=getDb_().getSheetByName("MENU");
   const sku=String(payload.sku||"").trim();
-  const name=String(payload.name||"").trim();
+  const name=String(payload.name||"").trim().toUpperCase();
   const price=Number(payload.price);
-  const category=String(payload.category||"Lainnya").trim();
+  const category=String(payload.category||"Lainnya").trim().toUpperCase();
   const status=String(payload.status||"AKTIF").toUpperCase();
   if(!name || !Number.isFinite(price) || price<0) throw new Error("Nama dan harga produk wajib valid.");
   if(!["AKTIF","NONAKTIF"].includes(status)) throw new Error("Status menu tidak valid.");
@@ -822,14 +1015,15 @@ function saveMenuItem(payload,ownerToken) {
 
 // ===== PAKET SURPRISE: jadwal H-1, pesanan terjadwal, hak berkurang saat SELESAI =====
 function findSurpriseRights(phone) {
-  const q=String(phone||"").replace(/\D/g,"");
+  const q=normalizePhoneKey_(phone);
   if(q.length<8) throw new Error("Masukkan nomor WhatsApp yang valid.");
   const rows=readObjects_(getDb_().getSheetByName("HAK_SURPRISE"));
-  return rows.filter(x=>String(x.WHATSAPP||x.NO_TELEPON||"").replace(/\D/g,"").endsWith(q) || q.endsWith(String(x.WHATSAPP||x.NO_TELEPON||"").replace(/\D/g,"")))
-    .filter(x=>Number(x.SISA_HAK||0)>0 && String(x.STATUS||"AKTIF").toUpperCase()==="AKTIF")
-    .map(x=>({idHak:x.ID_HAK,nama:x.NAMA_PELANGGAN,phone:x.WHATSAPP||x.NO_TELEPON,sku:x.SKU,namaMenu:x.NAMA_MENU||x.NAMA_PRODUK,sisa:Number(x.SISA_HAK),namaPromo:x.NAMA_PROMO||x.NAMA_PAKET||"Paket Surprise"}));
-}
-function scheduleSurprisePickup(payload) {
+  return rows.filter(x=>{
+    const p=normalizePhoneKey_(x.NO_TELEPON);
+    return p===q || p.endsWith(q) || q.endsWith(p);
+  }).filter(x=>Number(x.SISA_HAK||0)>0 && String(x.STATUS||"AKTIF").toUpperCase()==="AKTIF")
+    .map(x=>({idHak:x.ID_HAK,nama:x.NAMA_PELANGGAN,phone:x.NO_TELEPON,sku:x.SKU,namaMenu:x.NAMA_MENU||x.NAMA_PRODUK,sisa:Number(x.SISA_HAK),namaPromo:x.NAMA_PROMO||x.NAMA_PAKET||"Paket Surprise"}));
+}function scheduleSurprisePickup(payload) {
   const lock=LockService.getScriptLock(); lock.waitLock(20000);
   try {
     if(!payload) throw new Error("Data pengambilan belum lengkap.");
@@ -844,7 +1038,8 @@ function scheduleSurprisePickup(payload) {
     const now = new Date();
     const today=Utilities.formatDate(now,TZ,"yyyy-MM-dd");
     if(date<=today) throw new Error("Pengambilan Paket Surprise wajib dijadwalkan paling cepat besok (H-1).");
-    const id=nextOrderId_(), txSh=getDb_().getSheetByName("TRANSAKSI"), detailSh=getDb_().getSheetByName("DETAIL_TRANSAKSI");
+    lock.waitLock(20000); lockAcquired = true;
+        const id=nextOrderId_(), txSh=getDb_().getSheetByName("TRANSAKSI"), detailSh=getDb_().getSheetByName("DETAIL_TRANSAKSI");
     const customer=String(hak.NAMA_PELANGGAN||"Pelanggan Surprise"), phone=String(hak.WHATSAPP||hak.NO_TELEPON||"");
     const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"SURPRISE",PLATFORM:"KASIR",KODE_PESANAN:id,NAMA_PELANGGAN:customer,NO_TELEPON:phone,SUBTOTAL:0,DISKON:0,TOTAL:0,METODE_BAYAR:"HAK SURPRISE",STATUS_BAYAR:"SUDAH DIBAYAR",STATUS_PESANAN:"TERJADWAL",CATATAN:"PENGAMBILAN SURPRISE · HAK "+hak.ID_HAK,DIBUAT_OLEH:String(payload.staff||"Kasir"),TANGGAL_AMBIL:date,WAKTU_AMBIL:time,MODE_PENGERJAAN:"TERJADWAL",UANG_DITERIMA:0,KEMBALIAN:0};
     const th=txSh.getRange(1,1,1,txSh.getLastColumn()).getValues()[0].map(String); txSh.appendRow(th.map(h=>tx[h]!==undefined?tx[h]:""));
@@ -860,8 +1055,9 @@ function completeSurprisePickupForOrder_(orderId,when) {
   const rows=readObjects_(sh).filter(x=>String(x.ID_TRANSAKSI)===String(orderId));
   rows.forEach(p=>{
     if(String(p.STATUS||"").toUpperCase()==="SELESAI") return;
-    const hakSh=getDb_().getSheetByName("HAK_SURPRISE"), row=findRow_(hakSh,"ID_HAK",p.ID_HAK);
-    if(!row) throw new Error("Hak Surprise terkait tidak ditemukan; transaksi tidak dapat diselesaikan.");
+    let hakSh=getDb_().getSheetByName("HAK_SURPRISE"), row=findRow_(hakSh,"ID_HAK",p.ID_HAK);
+    if(!row){hakSh=getDb_().getSheetByName("HAK_PROMO");row=findRow_(hakSh,"ID_HAK",p.ID_HAK);}
+    if(!row) throw new Error("Hak promo terkait tidak ditemukan; transaksi tidak dapat diselesaikan.");
     const sisa=Number(getCellByHeader_(hakSh,row,"SISA_HAK"))||0, qty=Number(p.QTY_DIMINTA)||0;
     if(qty>sisa) throw new Error("Sisa hak tidak mencukupi untuk menyelesaikan pengambilan.");
     setCellByHeader_(hakSh,row,"QTY_TERPAKAI",(Number(getCellByHeader_(hakSh,row,"QTY_TERPAKAI"))||0)+qty);
@@ -893,4 +1089,116 @@ function getOwnerReport(ownerToken, startDate, endDate) {
     counts[status] = (counts[status] || 0) + 1;
   });
   return {start: start, end: end, transactionCount: rows.length, paidCount: paid.length, revenue: revenue, statusCounts: counts, orders: rows};
+}
+
+function ownerGetPromoRights(token) {
+  assertOwnerSession_(token);
+  const ss=getDb_(), groups={};
+  [["HAK_PROMO","KEEP"],["HAK_SURPRISE","SURPRISE"]].forEach(pair=>{
+    const sh=ss.getSheetByName(pair[0]);
+    if(!sh) return;
+    readObjects_(sh).forEach(x=>{
+      const id=String(x.ID_PEMBELIAN||"");
+      if(!id) return;
+      const key=pair[1]+":"+id;
+      if(!groups[key]) groups[key]={
+        idPembelian:id,jenisHak:pair[1],nama:x.NAMA_PELANGGAN,
+        phone:x.NO_TELEPON||x.WHATSAPP,namaPromo:x.NAMA_PROMO||x.NAMA_PAKET||"PROMO",
+        kodePromo:x.KODE_PROMO||"",dibuatPada:x.DIBUAT_PADA||"",
+        items:[],sisa:0,status:"HABIS"
+      };
+      const sisa=Number(x.SISA_HAK)||0;
+      groups[key].sisa+=sisa;
+      if(sisa>0) groups[key].status="AKTIF";
+      groups[key].items.push({
+        namaMenu:x.NAMA_MENU||x.NAMA_PRODUK,
+        qtyAwal:Number(x.QTY_AWAL)||0,
+        terpakai:Number(x.QTY_TERPAKAI)||0,sisa:sisa
+      });
+    });
+  });
+  return Object.keys(groups).map(k=>groups[k])
+    .sort((a,b)=>String(b.dibuatPada).localeCompare(String(a.dibuatPada)));
+}
+
+function findAllPromoRights(phone) {
+  const q=normalizePhoneKey_(phone);
+  if(q.length<8) throw new Error("Masukkan nomor WhatsApp minimal 8 angka.");
+  const ss=getDb_(), out=[];
+  const s=ss.getSheetByName("HAK_SURPRISE");
+  if(s) readObjects_(s).filter(x=>{
+    const p=normalizePhoneKey_(x.NO_TELEPON);
+    return (p===q||p.endsWith(q)||q.endsWith(p)) && Number(x.SISA_HAK||0)>0 && String(x.STATUS||"AKTIF").toUpperCase()==="AKTIF";
+  }).forEach(x=>out.push({idHak:x.ID_HAK,idPembelian:x.ID_PEMBELIAN,jenisHak:"SURPRISE",nama:x.NAMA_PELANGGAN,phone:x.NO_TELEPON,namaPromo:x.NAMA_PROMO||"Paket Surprise",namaMenu:x.NAMA_MENU||x.NAMA_PRODUK,qtyAwal:Number(x.QTY_AWAL)||0,terpakai:Number(x.QTY_TERPAKAI)||0,sisa:Number(x.SISA_HAK)||0}));
+  const psh=ss.getSheetByName("HAK_PROMO");
+  if(psh) readObjects_(psh).filter(x=>{
+    const p=normalizePhoneKey_(x.NO_TELEPON);
+    return (p===q||p.endsWith(q)||q.endsWith(p)) && Number(x.SISA_HAK||0)>0 && String(x.STATUS||"").toUpperCase()==="AKTIF";
+  }).forEach(x=>out.push({idHak:x.ID_HAK,idPembelian:x.ID_PEMBELIAN,jenisHak:"KEEP",nama:x.NAMA_PELANGGAN,phone:x.NO_TELEPON,namaPromo:x.NAMA_PROMO||"Promo KEEP",namaMenu:x.NAMA_MENU,qtyAwal:Number(x.QTY_AWAL)||0,terpakai:Number(x.QTY_TERPAKAI)||0,sisa:Number(x.SISA_HAK)||0}));
+  return out;
+}
+
+function schedulePromoPickup(payload) {
+  payload=payload||{};
+  const lock=LockService.getScriptLock(); lock.waitLock(20000);
+  try {
+    const ss=getDb_(), idHak=String(payload.idHak||"");
+    if(!idHak) throw new Error("Pilih hak promo yang akan diambil.");
+    let sh=null, jenis="KEEP", hak=null, row=0;
+    [["HAK_PROMO","KEEP"],["HAK_SURPRISE","SURPRISE"]].some(pair=>{
+      const candidate=ss.getSheetByName(pair[0]);
+      const r=candidate?findRow_(candidate,"ID_HAK",idHak):0;
+      if(r){sh=candidate;jenis=pair[1];row=r;return true;}
+      return false;
+    });
+    if(!row) throw new Error("Hak promo tidak ditemukan.");
+    hak=readObjects_(sh).find(x=>String(x.ID_HAK)===idHak);
+    if(!hak||String(hak.STATUS||"").toUpperCase()!=="AKTIF"||Number(hak.SISA_HAK||0)<1)
+      throw new Error("Hak promo sudah habis atau tidak aktif.");
+    const history=ss.getSheetByName("RIWAYAT_PENGAMBILAN");
+    const pending=history&&readObjects_(history).some(x=>
+      String(x.ID_HAK)===idHak && String(x.STATUS||"").toUpperCase()==="TERJADWAL");
+    if(pending) throw new Error("Hak promo ini sudah memiliki jadwal pengambilan yang belum selesai.");
+    const qty=Math.floor(Number(payload.qty));
+    if(!Number.isFinite(qty)||qty<1||qty>Number(hak.SISA_HAK||0))
+      throw new Error("Jumlah melebihi sisa hak pelanggan.");
+    const date=String(payload.date||""), time=String(payload.time||"");
+    if(!/^\d{4}-\d{2}-\d{2}$/.test(date)||!/^([01]\d|2[0-3]):[0-5]\d$/.test(time))
+      throw new Error("Tanggal dan jam pengambilan wajib diisi.");
+    const today=Utilities.formatDate(new Date(),TZ,"yyyy-MM-dd");
+    if(date<=today) throw new Error("Semua pengambilan hak promo wajib dijadwalkan paling cepat besok (H-1).");
+    const now=new Date(), id=nextOrderId_();
+    const customer=String(hak.NAMA_PELANGGAN||"PELANGGAN").trim().toUpperCase();
+    const phone=normalizePhoneForStorage_(hak.NO_TELEPON||hak.WHATSAPP||"");
+    const tx={
+      ID_TRANSAKSI:id,WAKTU:now,JENIS:jenis,PLATFORM:"KASIR CARI HAK",KODE_PESANAN:id,
+      NAMA_PELANGGAN:customer,NO_TELEPON:phone,SUBTOTAL:0,DISKON:0,TOTAL:0,
+      METODE_BAYAR:"HAK "+jenis,STATUS_BAYAR:"SUDAH DIBAYAR",STATUS_PESANAN:"TERJADWAL",
+      CATATAN:"PENGAMBILAN HAK "+jenis+" · "+(hak.NAMA_PROMO||hak.NAMA_PAKET||"PROMO"),
+      DIBUAT_OLEH:String(payload.staff||"Kasir"),TANGGAL_AMBIL:date,WAKTU_AMBIL:time,
+      MODE_PENGERJAAN:"TERJADWAL_HAK_PROMO",UANG_DITERIMA:0,KEMBALIAN:0,
+      KODE_PROMO:hak.KODE_PROMO||"",NAMA_PROMO:hak.NAMA_PROMO||hak.NAMA_PAKET||""
+    };
+    const txSh=ss.getSheetByName("TRANSAKSI"); formatPhoneColumnAsText_(txSh);
+    const txHeaders=txSh.getRange(1,1,1,txSh.getLastColumn()).getValues()[0].map(String);
+    txSh.appendRow(txHeaders.map(h=>tx[h]!==undefined?tx[h]:""));
+    const detailSh=ss.getSheetByName("DETAIL_TRANSAKSI");
+    const detail={
+      ID_DETAIL:id+"-1",ID_TRANSAKSI:id,SKU:hak.SKU,
+      NAMA_PRODUK:hak.NAMA_MENU||hak.NAMA_PRODUK,HARGA:0,QTY:qty,
+      CATATAN:"PENGAMBILAN HAK "+jenis,TOTAL_BARIS:0
+    };
+    const detailHeaders=detailSh.getRange(1,1,1,detailSh.getLastColumn()).getValues()[0].map(String);
+    detailSh.appendRow(detailHeaders.map(h=>detail[h]!==undefined?detail[h]:""));
+    const pickupId="AMB-"+Utilities.getUuid().slice(0,8).toUpperCase();
+    appendObject_("RIWAYAT_PENGAMBILAN",{
+      ID_PENGAMBILAN:pickupId,ID_HAK:idHak,NO_TELEPON:phone,NAMA_PELANGGAN:customer,
+      SKU:hak.SKU,NAMA_MENU:hak.NAMA_MENU||hak.NAMA_PRODUK,QTY_DIMINTA:qty,
+      TANGGAL_AMBIL:date,WAKTU_AMBIL:time,STATUS:"TERJADWAL",
+      DIKONFIRMASI_OLEH:String(payload.staff||"Kasir"),DIBUAT_PADA:now,
+      PETUGAS:String(payload.staff||"Kasir"),ID_TRANSAKSI:id,CATATAN:jenis+" H-1"
+    });
+    log_("JADWAL HAK "+jenis+" DIBUAT",id,customer+" · "+qty+" · "+date+" "+time);
+    return {ok:true,id:id,message:"Pengambilan hak "+jenis+" masuk Pesanan Terjadwal."};
+  } finally { if (lockAcquired) lock.releaseLock(); }
 }
