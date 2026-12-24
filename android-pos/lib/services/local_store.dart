@@ -71,6 +71,12 @@ class PosLocalStore {
     final db=await database,rows=await db.query('sync_outbox',orderBy:'created_at DESC');
     return rows.map(SyncQueueItem.fromMap).toList();
   }
+  Future<bool> claim(String id) async {
+    final db=await database, now=DateTime.now().millisecondsSinceEpoch;
+    final changed=await db.update('sync_outbox',{'status':'sending','error':null,'updated_at':now},
+      where:"id=? AND status IN ('pending','failed')",whereArgs:[id]);
+    return changed==1;
+  }
   Future<void> mark(String id,String status,{String? error}) async{
     final db=await database,now=DateTime.now().millisecondsSinceEpoch;
     await db.transaction((txn)async{
