@@ -556,26 +556,13 @@ function saveOrder(payload) {
 }
 
 
-// Retry-safe API. The same client ID is reused for every retry.
+// Retry-safe API. Apps Script lock is held across lookup and the single write operation.
 function saveCashierOrderIdempotent(payload) {
   payload=Object.assign({},payload||{});
   const clientId=String(payload.clientTransactionId||payload.transactionId||"").trim();
   if(!/^DT-[0-9]{13}-[0-9]{6}$/.test(clientId)) throw new Error("ID transaksi perangkat tidak valid.");
-  const lock=LockService.getScriptLock();
-  lock.waitLock(20000);
-  try{
-    const sh=getDb_().getSheetByName("TRANSAKSI");
-    const existing=findRow_(sh,"ID_TRANSAKSI",clientId);
-    if(existing){
-      const tx=readObjects_(sh).find(x=>String(x.ID_TRANSAKSI)===clientId)||{};
-      const detail=readObjects_(getDb_().getSheetByName("DETAIL_TRANSAKSI")).filter(x=>String(x.ID_TRANSAKSI)===clientId);
-      return {ok:true,id:clientId,total:Number(tx.TOTAL)||0,change:Number(tx.KEMBALIAN)||0,
-        amountReceived:Number(tx.UANG_DITERIMA)||0,duplicate:true,
-        items:detail.map(x=>({NAMA_PRODUK:x.NAMA_PRODUK,QTY:Number(x.QTY)||0,HARGA:Number(x.HARGA)||0,TOTAL_BARIS:Number(x.TOTAL_BARIS)||0}))};
-    }
-    payload._clientTransactionId=clientId;
-    return saveCashierOrder(payload);
-  }finally{lock.releaseLock();}
+  payload._clientTransactionId=clientId;
+  return saveCashierOrder(payload);
 }
 
 function saveCashierOrder(payload) {
@@ -584,6 +571,17 @@ function saveCashierOrder(payload) {
   try {
     if (!payload || !String(payload.createdBy || "").trim()) throw new Error("Pilih nama petugas terlebih dahulu.");
     const ss=getDb_(), txSh=ss.getSheetByName("TRANSAKSI"), detailSh=ss.getSheetByName("DETAIL_TRANSAKSI");
+    const clientId=String(payload._clientTransactionId || "").trim();
+    if(clientId){
+      const existing=findRow_(txSh,"ID_TRANSAKSI",clientId);
+      if(existing){
+        const tx=readObjects_(txSh).find(x=>String(x.ID_TRANSAKSI)===clientId)||{};
+        const details=readObjects_(detailSh).filter(x=>String(x.ID_TRANSAKSI)===clientId);
+        return {ok:true,id:clientId,total:Number(tx.TOTAL)||0,change:Number(tx.KEMBALIAN)||0,
+          amountReceived:Number(tx.UANG_DITERIMA)||0,duplicate:true,
+          items:details.map(x=>({NAMA_PRODUK:x.NAMA_PRODUK,QTY:Number(x.QTY)||0,HARGA:Number(x.HARGA)||0,TOTAL_BARIS:Number(x.TOTAL_BARIS)||0}))};
+      }
+    }
     const menu=readObjects_(ss.getSheetByName("MENU"));
     let promo=null, sourceItems=[];
     if(payload.promoId){
