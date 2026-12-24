@@ -539,6 +539,13 @@ class _PosHomeState extends State<PosHome> {
         final result=await api.call(item.action,item.payload);
         final serverId=(result['id']??item.id).toString();
         if(serverId!=item.id) throw Exception('ID server berbeda ($serverId).');
+        if(item.payload['promoId'] != null && item.payload['promoId'].toString().isNotEmpty) {
+          final promo = promos.where((p)=>p['ID_PROMO'].toString()==item.payload['promoId'].toString()).firstOrNull;
+          if(promo != null && (promo['JENIS_PROMO'] ?? '').toString().toUpperCase()=='SURPRISE') {
+            await PosLocalStore.instance.mark(item.id,'synced_surprise_rights_created');
+            continue;
+          }
+        }
         await PosLocalStore.instance.mark(item.id,'synced');
       }catch(e){await PosLocalStore.instance.mark(item.id,'failed',error:e.toString());}
     }
