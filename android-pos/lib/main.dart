@@ -6,6 +6,7 @@ import 'package:audioplayers/audioplayers.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:connectivity_plus/connectivity_plus.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 import 'services/api_service.dart';
@@ -191,6 +192,9 @@ class _PosHomeState extends State<PosHome> {
   String? error;
   int selectedTab = 0;
   Timer? _orderAlarmTimer;
+  Timer? _syncRetryTimer;
+  StreamSubscription<List<ConnectivityResult>>? _connectivitySubscription;
+  bool _syncRunning = false;
   Timer? _beepTimer;
   bool _isAlarmRinging = false;
   final Set<String> _knownNewOrderIds = {};
@@ -206,11 +210,17 @@ class _PosHomeState extends State<PosHome> {
     PosSound.loadSetting().then((_) { if (mounted) setState(() {}); });
     _loadLocal();
     _startOrderAlarm();
+    _syncRetryTimer = Timer.periodic(const Duration(seconds: 20), (_) => _syncOutbox());
+    _connectivitySubscription = Connectivity().onConnectivityChanged.listen((states) {
+      if (states.any((s) => s != ConnectivityResult.none)) _syncOutbox();
+    });
   }
 
   @override
   void dispose() {
     _orderAlarmTimer?.cancel();
+    _syncRetryTimer?.cancel();
+    _connectivitySubscription?.cancel();
     _beepTimer?.cancel();
     super.dispose();
   }
@@ -519,6 +529,9 @@ class _PosHomeState extends State<PosHome> {
   }
 
   Future<void> _syncOutbox() async {
+    if (_syncRunning) return;
+    _syncRunning = true;
+    try {
     final queued=await PosLocalStore.instance.list();
     for(final item in queued.where((e)=>e.status=='pending'||e.status=='failed')){
       await PosLocalStore.instance.mark(item.id,'sending');
@@ -529,6 +542,7 @@ class _PosHomeState extends State<PosHome> {
         await PosLocalStore.instance.mark(item.id,'synced');
       }catch(e){await PosLocalStore.instance.mark(item.id,'failed',error:e.toString());}
     }
+    } finally { _syncRunning = false; }
   }
 
   Future<void> _printSavedReceipt({
