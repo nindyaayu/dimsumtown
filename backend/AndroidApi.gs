@@ -82,7 +82,7 @@ function doPost(e) {
         result = getOrderDetails(String(payload.id || ""));
         break;
       case "saveCashierOrder":
-        result = saveCashierOrder(payload);
+        result = saveCashierOrderIdempotent(payload);
         break;
       case "scheduleSurprisePickup":
         result = scheduleSurprisePickup(payload);
