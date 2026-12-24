@@ -534,7 +534,7 @@ class _PosHomeState extends State<PosHome> {
     try {
     final queued=await PosLocalStore.instance.list();
     for(final item in queued.where((e)=>e.status=='pending'||e.status=='failed')){
-      await PosLocalStore.instance.mark(item.id,'sending');
+      if (!await PosLocalStore.instance.claim(item.id)) continue;
       try{
         final result=await api.call(item.action,item.payload);
         final serverId=(result['id']??item.id).toString();
@@ -2143,7 +2143,7 @@ class _SyncQueuePageState extends State<SyncQueuePage> {
     try {
       final queued = await PosLocalStore.instance.list();
       for (final item in queued.where((e) => e.status == 'pending' || e.status == 'failed')) {
-        await PosLocalStore.instance.mark(item.id, 'sending');
+        if (!await PosLocalStore.instance.claim(item.id)) continue;
         await load();
         try {
           final result = await widget.api.call(item.action, item.payload);
