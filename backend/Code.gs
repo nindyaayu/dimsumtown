@@ -556,6 +556,27 @@ function saveOrder(payload) {
 }
 
 
+// Retry-safe API: lock, check stable client ID, and create exactly once.
+function saveCashierOrderIdempotent(payload) {
+  payload=Object.assign({},payload||{});
+  const clientId=String(payload.clientTransactionId||payload.transactionId||"").trim();
+  if(!/^DT-[A-Za-z0-9-]{12,80}$/.test(clientId)) throw new Error("ID transaksi perangkat tidak valid.");
+  const lock=LockService.getScriptLock(); lock.waitLock(20000);
+  try{
+    const sh=getDb_().getSheetByName("TRANSAKSI");
+    const row=findRow_(sh,"ID_TRANSAKSI",clientId);
+    if(row){
+      const order=readObjects_(sh).find(x=>String(x.ID_TRANSAKSI)===clientId)||{};
+      const details=readObjects_(getDb_().getSheetByName("DETAIL_TRANSAKSI")).filter(x=>String(x.ID_TRANSAKSI)===clientId);
+      return {ok:true,id:clientId,total:Number(order.TOTAL)||0,change:Number(order.KEMBALIAN)||0,
+        amountReceived:Number(order.UANG_DITERIMA)||0,duplicate:true,
+        items:details.map(x=>({NAMA_PRODUK:x.NAMA_PRODUK,QTY:Number(x.QTY)||0,HARGA:Number(x.HARGA)||0,TOTAL_BARIS:Number(x.TOTAL_BARIS)||0}))};
+    }
+    payload._clientTransactionId=clientId;
+    return saveCashierOrder(payload);
+  }finally{lock.releaseLock();}
+}
+
 function saveCashierOrder(payload) {
   const lock = LockService.getScriptLock();
   let lockAcquired = false;
@@ -580,7 +601,7 @@ function saveCashierOrder(payload) {
         const received=method.toLowerCase()==="tunai"?Number(payload.amountReceived):price;
         if(!Number.isFinite(received)||received<price) throw new Error("Uang diterima kurang dari harga Paket Surprise.");
         lock.waitLock(20000); lockAcquired = true;
-        const now=new Date(), id=nextOrderId_(), change=Math.max(0,received-price);
+        const now=new Date(), id=String(payload._clientTransactionId || nextOrderId_()), change=Math.max(0,received-price);
         const customer=String(payload.customer||"Pelanggan Surprise").trim().toUpperCase();
         const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"OFFLINE",PLATFORM:"KASIR",KODE_PESANAN:id,NAMA_PELANGGAN:customer,NO_TELEPON:phone,SUBTOTAL:price,DISKON:0,TOTAL:price,METODE_BAYAR:method,STATUS_BAYAR:"SUDAH DIBAYAR",STATUS_PESANAN:"DISIMPAN",CATATAN:"PEMBELIAN PAKET SURPRISE · HAK DISIMPAN",DIBUAT_OLEH:String(payload.createdBy).trim(),MODE_PENGERJAAN:"KEEP_SURPRISE",UANG_DITERIMA:received,KEMBALIAN:change,KODE_PROMO:promo.KODE_PROMO||"",NAMA_PROMO:promo.NAMA_PROMO||""};
         const th=txSh.getRange(1,1,1,txSh.getLastColumn()).getValues()[0].map(String);formatPhoneColumnAsText_(txSh);txSh.appendRow(th.map(h=>tx[h]!==undefined?tx[h]:""));
@@ -626,7 +647,7 @@ function saveCashierOrder(payload) {
     const received=method.toLowerCase()==="tunai"?Number(payload.amountReceived):total;
     if(!Number.isFinite(received)||received<total) throw new Error("Uang diterima kurang dari total transaksi.");
     lock.waitLock(20000); lockAcquired = true;
-    const change=Math.max(0,received-total),id=nextOrderId_(),now=new Date();
+    const change=Math.max(0,received-total),id=String(payload._clientTransactionId || nextOrderId_()),now=new Date();
     const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"OFFLINE",PLATFORM:"KASIR",KODE_PESANAN:id,NAMA_PELANGGAN:String(payload.customer||"Pelanggan Offline"),SUBTOTAL:total,DISKON:0,TOTAL:total,METODE_BAYAR:method,STATUS_BAYAR:"SUDAH DIBAYAR",STATUS_PESANAN:"BARU",CATATAN:String(payload.note||""),DIBUAT_OLEH:String(payload.createdBy).trim(),TANGGAL_AMBIL:"",WAKTU_AMBIL:"",MODE_PENGERJAAN:"ANTREAN",UANG_DITERIMA:received,KEMBALIAN:change,BUKTI_BAYAR:"",KODE_PROMO:promo?promo.KODE_PROMO:"",NAMA_PROMO:promo?promo.NAMA_PROMO:""};
     const txHeaders=txSh.getRange(1,1,1,txSh.getLastColumn()).getValues()[0].map(String);
     txSh.appendRow(txHeaders.map(h=>tx[h]!==undefined?tx[h]:""));
