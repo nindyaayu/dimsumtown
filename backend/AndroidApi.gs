@@ -18,6 +18,9 @@ function doPost(e) {
     var result;
 
     switch (action) {
+      case "getCashierMasterData":
+        result = getCashierMasterData();
+        break;
       case "ownerLogin":
         result = verifyOwnerPin(String(payload.pin || ""));
         break;
