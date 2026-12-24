@@ -512,7 +512,7 @@ class _PosHomeState extends State<PosHome> {
       final prefs=await SharedPreferences.getInstance();
       final auto=prefs.getBool('auto_print') ?? true;
       if(!mounted)return;
-      setState(()=>{cart.clear();selectedPromoId=null;});
+      setState(() { cart.clear(); selectedPromoId = null; });
       PosSound.play('success');
       _showReceiptPreview(transactionId:txId,customer:customerName,note:note.text.trim(),items:savedItems,total:total,paid:paidAmount,change:changeAmount,method:method,staffName:selectedStaff);
       _message('Transaksi $txId tersimpan di perangkat. Sinkronisasi berjalan otomatis.');
