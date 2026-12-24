@@ -468,59 +468,66 @@ class _PosHomeState extends State<PosHome> {
     }
     setState(() => loading = true);
     try {
+      final now = DateTime.now();
+      final txId = 'DT-${now.toUtc().millisecondsSinceEpoch}-${now.microsecondsSinceEpoch.remainder(1000000).toString().padLeft(6,'0')}';
       final savedCart = cart.map((e) => {...e}).toList();
-      final result = await api.call('saveCashierOrder', {
-        'customer': customer.text.trim(),
-        'phone': phone.text.trim(),
-        'promoId': selectedPromoId,
-        'note': note.text.trim(),
-        'createdBy': selectedStaff,
-        'method': method,
-        'amountReceived': amount,
-        'items': isSurprisePromo ? <Map<String, dynamic>>[] : checkoutItems,
-      });
-      final prefs = await SharedPreferences.getInstance();
-      final auto = prefs.getBool('auto_print') ?? true;
-      final txId = result['id']?.toString() ?? '-';
-      final savedItems = (result['items'] as List? ?? savedCart.map((e) => {
-        'NAMA_PRODUK': e['NAMA'], 'QTY': e['qty'], 'HARGA': e['HARGA'],
-        'TOTAL_BARIS': (num.parse(e['HARGA'].toString()) * (e['qty'] as int)),
-      }).toList()).whereType<Map>().toList();
-      if (!mounted) return;
-      setState(() { cart.clear(); selectedPromoId = null; });
+      final savedItems = isSurprisePromo
+          ? promoItems.map((e) => <String,dynamic>{'NAMA_PRODUK':e['NAMA_MENU'] ?? e['NAMA'] ?? 'Menu Surprise','QTY':e['QTY'] ?? 1,'HARGA':0,'TOTAL_BARIS':0,'CATATAN':'HAK SURPRISE'}).toList()
+          : (selectedPromo == null
+              ? savedCart.map((e) => <String,dynamic>{'NAMA_PRODUK':e['NAMA'],'QTY':e['qty'],'HARGA':e['HARGA'],'TOTAL_BARIS':(num.tryParse(e['HARGA'].toString()) ?? 0)*(e['qty'] as int)}).toList()
+              : checkoutItems.map((e) {
+                  final product=products.firstWhere((p)=>p['SKU'].toString()==e['sku'].toString(),orElse:()=>{});
+                  final qty=int.tryParse(e['qty'].toString()) ?? 1;
+                  final price=num.tryParse(product['HARGA']?.toString() ?? '') ?? 0;
+                  return <String,dynamic>{'NAMA_PRODUK':product['NAMA'] ?? e['sku'],'QTY':qty,'HARGA':price,'TOTAL_BARIS':price*qty};
+                }).toList());
+      final paidAmount = method == 'Tunai' ? amount : total;
+      final changeAmount = paidAmount > total ? paidAmount-total : 0;
+      final customerName=customer.text.trim().isEmpty?'Pelanggan umum':customer.text.trim();
+      final localTransaction=<String,dynamic>{
+        'ID_TRANSAKSI':txId,'WAKTU':now.toIso8601String(),'JENIS':'OFFLINE','PLATFORM':'KASIR ANDROID','KODE_PESANAN':txId,
+        'NAMA_PELANGGAN':customerName,'NO_TELEPON':phone.text.trim(),'SUBTOTAL':total,'DISKON':0,'TOTAL':total,
+        'METODE_BAYAR':method,'STATUS_BAYAR':'SUDAH DIBAYAR',
+        'STATUS_PESANAN':isSurprisePromo?'MENUNGGU_SINKRONISASI_SURPRISE':'MENUNGGU_SINKRONISASI',
+        'CATATAN':note.text.trim(),'DIBUAT_OLEH':selectedStaff,'MODE_PENGERJAAN':isSurprisePromo?'KEEP_SURPRISE':'ANTREAN',
+        'UANG_DITERIMA':paidAmount,'KEMBALIAN':changeAmount,'KODE_PROMO':selectedPromo?['KODE_PROMO'] ?? '',
+        'NAMA_PROMO':selectedPromo?['NAMA_PROMO'] ?? '','items':savedItems,
+      };
+      final payload=<String,dynamic>{
+        'clientTransactionId':txId,'transactionId':txId,'customer':customerName,'phone':phone.text.trim(),
+        'promoId':selectedPromoId,'note':note.text.trim(),'createdBy':selectedStaff,'method':method,
+        'amountReceived':amount,'items':isSurprisePromo?<Map<String,dynamic>>[]:checkoutItems,
+      };
+      await PosLocalStore.instance.saveSale(id:txId,transaction:localTransaction,action:'saveCashierOrder',payload:payload);
+      final prefs=await SharedPreferences.getInstance();
+      final auto=prefs.getBool('auto_print') ?? true;
+      if(!mounted)return;
+      setState(()=>{cart.clear();selectedPromoId=null;});
       PosSound.play('success');
-       _showReceiptPreview(
-        transactionId: txId,
-        customer: customer.text.trim().isEmpty ? 'Pelanggan umum' : customer.text.trim(),
-        note: note.text.trim(),
-        items: savedItems,
-        total: result['total'] ?? total,
-        paid: result['amountReceived'] ?? amount,
-        change: result['change'] ?? (amount - total),
-        method: method,
-        staffName: selectedStaff,
-      );
-      _message('Transaksi $txId berhasil disimpan.');
-      if (auto) {
-        _printSavedReceipt(
-          prefs: prefs,
-          transactionId: txId,
-          items: savedItems,
-          total: result['total'] ?? total,
-          paid: result['amountReceived'] ?? amount,
-          change: result['change'] ?? (amount - total),
-          method: method,
-          staffName: selectedStaff,
-          customerName: customer.text.trim().isEmpty ? 'Pelanggan umum' : customer.text.trim(),
-          noteText: note.text.trim(),
-        );
+      _showReceiptPreview(transactionId:txId,customer:customerName,note:note.text.trim(),items:savedItems,total:total,paid:paidAmount,change:changeAmount,method:method,staffName:selectedStaff);
+      _message('Transaksi $txId tersimpan di perangkat. Sinkronisasi berjalan otomatis.');
+      if(auto){
+        _printSavedReceipt(prefs:prefs,transactionId:txId,items:savedItems,total:total,paid:paidAmount,change:changeAmount,method:method,staffName:selectedStaff,customerName:customerName,noteText:note.text.trim());
       }
-      // Daftar menu dan promo tidak berubah setelah transaksi; hindari reload master data di jalur pembayaran.
+      unawaited(_syncOutbox());
     } catch (e) {
       PosSound.play('failed');
       _message(e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => loading = false);
+    }
+  }
+
+  Future<void> _syncOutbox() async {
+    final queued=await PosLocalStore.instance.list();
+    for(final item in queued.where((e)=>e.status=='pending'||e.status=='failed')){
+      await PosLocalStore.instance.mark(item.id,'sending');
+      try{
+        final result=await api.call(item.action,item.payload);
+        final serverId=(result['id']??item.id).toString();
+        if(serverId!=item.id) throw Exception('ID server berbeda ($serverId).');
+        await PosLocalStore.instance.mark(item.id,'synced');
+      }catch(e){await PosLocalStore.instance.mark(item.id,'failed',error:e.toString());}
     }
   }
 
