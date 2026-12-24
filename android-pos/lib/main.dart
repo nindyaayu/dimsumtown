@@ -2095,6 +2095,7 @@ class SyncQueuePage extends StatefulWidget {
 class _SyncQueuePageState extends State<SyncQueuePage> {
   List<SyncQueueItem> items = [];
   bool loading = true;
+  bool syncing = false;
 
   @override
   void initState() {
@@ -2106,6 +2107,27 @@ class _SyncQueuePageState extends State<SyncQueuePage> {
     final rows = await PosLocalStore.instance.list();
     if (!mounted) return;
     setState(() { items = rows; loading = false; });
+  }
+
+  Future<void> retryQueue() async {
+    if (syncing) return;
+    setState(() => syncing = true);
+    try {
+      final queued = await PosLocalStore.instance.list();
+      for (final item in queued.where((e) => e.status == 'pending' || e.status == 'failed')) {
+        await PosLocalStore.instance.mark(item.id, 'sending');
+        await load();
+        try {
+          await widget.api.call(item.action, item.payload);
+          await PosLocalStore.instance.mark(item.id, 'synced');
+        } catch (e) {
+          await PosLocalStore.instance.mark(item.id, 'failed', error: e.toString());
+        }
+      }
+    } finally {
+      if (mounted) setState(() => syncing = false);
+      await load();
+    }
   }
 
   @override
@@ -2148,8 +2170,19 @@ class _SyncQueuePageState extends State<SyncQueuePage> {
                           Chip(label: Text('Berhasil: $synced')),
                           Chip(label: Text('Gagal: $failed')),
                         ]),
-                        const SizedBox(height: 8),
-                        const Text('Transaksi akan ditampilkan di sini setelah antrean lokal dihubungkan ke proses pembayaran.',
+                        const SizedBox(height: 12),
+                        SizedBox(
+                          width: double.infinity,
+                          child: FilledButton.icon(
+                            onPressed: syncing || (pending == 0 && failed == 0) ? null : retryQueue,
+                            icon: syncing
+                                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                                : const Icon(Icons.cloud_upload),
+                            label: Text(syncing ? 'Mengirim antrean...' : 'Coba sinkronkan sekarang'),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        const Text('Pengiriman ulang menggunakan ID antrean yang sama. Data tidak dihapus dari perangkat hanya karena gagal dikirim.',
                           style: TextStyle(fontSize: 12, color: Colors.grey)),
                       ]),
                     ),
