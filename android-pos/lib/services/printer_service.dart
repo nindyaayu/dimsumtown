@@ -46,7 +46,7 @@ class PrinterService {
         .replaceAll('’', "'")
         .replaceAll('“', '"')
         .replaceAll('”', '"');
-    return latin1.encode(safe.replaceAll(RegExp(r'[^\\x00-\\xFF]'), '?'));
+    return latin1.encode(safe.replaceAll(RegExp(r'[^\x00-\xFF]'), '?'));
   }
 
   String _line(String left, String right, int columns) {
