@@ -10,6 +10,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:share_plus/share_plus.dart';
 import 'services/api_service.dart';
 import 'services/printer_service.dart';
+import 'services/local_store.dart';
 
 
 final Map<ScaffoldMessengerState, Timer> _topNoticeTimers = {};
@@ -696,6 +697,11 @@ class _PosHomeState extends State<PosHome> {
             },
             icon: Icon(PosSound.enabled ? Icons.volume_up_rounded : Icons.volume_off_rounded),
             tooltip: PosSound.enabled ? 'Matikan suara' : 'Aktifkan suara',
+          ),
+          IconButton(
+            onPressed: () => Navigator.push(context, MaterialPageRoute(builder: (_) => SyncQueuePage(api: api))),
+            icon: const Icon(Icons.cloud_upload_outlined),
+            tooltip: 'Sinkronisasi transaksi',
           ),
           IconButton(onPressed: _refresh, icon: const Icon(Icons.refresh), tooltip: 'Muat ulang'),
           if (isOwner)
@@ -2075,4 +2081,104 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
   }
   Widget _nav(String t,int i)=>TextButton(onPressed:()=>setState(()=>tab=i),child:Text(t,style:TextStyle(fontWeight:tab==i?FontWeight.bold:FontWeight.normal)));
   Widget _metric(String t,String v,IconData icon)=>SizedBox(width:160,height:105,child:Card(child:Padding(padding:const EdgeInsets.all(12),child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisAlignment:MainAxisAlignment.spaceBetween,children:[Icon(icon),Text(v,style:const TextStyle(fontWeight:FontWeight.bold)),Text(t)]))));
+}
+
+
+class SyncQueuePage extends StatefulWidget {
+  final PosApi api;
+  const SyncQueuePage({super.key, required this.api});
+
+  @override
+  State<SyncQueuePage> createState() => _SyncQueuePageState();
+}
+
+class _SyncQueuePageState extends State<SyncQueuePage> {
+  List<SyncQueueItem> items = [];
+  bool loading = true;
+
+  @override
+  void initState() {
+    super.initState();
+    load();
+  }
+
+  Future<void> load() async {
+    final rows = await PosLocalStore.instance.list();
+    if (!mounted) return;
+    setState(() { items = rows; loading = false; });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final pending = items.where((e) => e.status == 'pending' || e.status == 'sending').length;
+    final failed = items.where((e) => e.status == 'failed').length;
+    final synced = items.where((e) => e.status == 'synced').length;
+    final Color stateColor = failed > 0 && synced > 0
+        ? Colors.orange
+        : failed > 0
+            ? Colors.red
+            : pending > 0
+                ? Colors.blue
+                : Colors.green;
+
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Sinkronisasi Transaksi'),
+        actions: [IconButton(onPressed: load, icon: const Icon(Icons.refresh), tooltip: 'Muat ulang')],
+      ),
+      body: loading
+          ? const Center(child: CircularProgressIndicator())
+          : RefreshIndicator(
+              onRefresh: load,
+              child: ListView(
+                padding: const EdgeInsets.all(16),
+                children: [
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(16),
+                      child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                        Row(children: [
+                          Icon(Icons.cloud_upload, color: stateColor, size: 30),
+                          const SizedBox(width: 10),
+                          const Expanded(child: Text('Status sinkronisasi', style: TextStyle(fontWeight: FontWeight.bold))),
+                        ]),
+                        const SizedBox(height: 14),
+                        Wrap(spacing: 8, runSpacing: 8, children: [
+                          Chip(label: Text('Menunggu: $pending')),
+                          Chip(label: Text('Berhasil: $synced')),
+                          Chip(label: Text('Gagal: $failed')),
+                        ]),
+                        const SizedBox(height: 8),
+                        const Text('Transaksi akan ditampilkan di sini setelah antrean lokal dihubungkan ke proses pembayaran.',
+                          style: TextStyle(fontSize: 12, color: Colors.grey)),
+                      ]),
+                    ),
+                  ),
+                  if (items.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.only(top: 50),
+                      child: Center(child: Text('Belum ada transaksi dalam antrean sinkronisasi.')),
+                    )
+                  else
+                    ...items.map((item) => Card(
+                      child: ListTile(
+                        leading: Icon(
+                          item.status == 'synced' ? Icons.check_circle :
+                          item.status == 'failed' ? Icons.error :
+                          Icons.cloud_upload,
+                          color: item.status == 'synced' ? Colors.green :
+                          item.status == 'failed' ? Colors.red : Colors.blue,
+                        ),
+                        title: Text(item.id),
+                        subtitle: Text('${item.action} · ${item.status}${item.error == null ? '' : '\\n${item.error}'}'),
+                        trailing: Text(
+                          '${item.createdAt.hour.toString().padLeft(2, '0')}:${item.createdAt.minute.toString().padLeft(2, '0')}',
+                        ),
+                      ),
+                    )),
+                ],
+              ),
+            ),
+    );
+  }
 }
