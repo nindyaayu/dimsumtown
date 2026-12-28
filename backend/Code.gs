@@ -478,7 +478,7 @@ function saveOrder(payload) {
     const paymentMethod = orderType === "OFFLINE" ? "Belum dipilih" : String(payload.method || "Tunai");
     const methodKey = paymentMethod.trim().toUpperCase();
     const requestedPayStatus=String(payload.paymentStatus||"").toUpperCase();
-    const payStatus=requestedPayStatus==="BELUM DIBAYAR"?"BELUM DIBAYAR":((methodKey==="QRIS"||methodKey==="TRANSFER")?"MENUNGGU VERIFIKASI":"BELUM DIBAYAR");
+    const payStatus=requestedPayStatus==="BELUM DIBAYAR"?"BELUM DIBAYAR":requestedPayStatus==="MENUNGGU VERIFIKASI"?"MENUNGGU VERIFIKASI":((methodKey==="QRIS"||methodKey==="TRANSFER")?"MENUNGGU VERIFIKASI":"BELUM DIBAYAR");
     let promo = null, items = [];
     if (payload.promoId) {
       const todayPromo = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd");
