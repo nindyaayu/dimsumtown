@@ -440,9 +440,9 @@ class _PosHomeState extends State<PosHome> {
         title: const Text('Pembayaran'),
         content: Column(mainAxisSize: MainAxisSize.min, children: [
           TextField(controller: customer, textCapitalization: TextCapitalization.characters, decoration: InputDecoration(labelText: isSurprisePromo ? 'Nama pelanggan *' : 'Nama pelanggan (opsional)', hintText: 'Nama pelanggan')),
-          if (isSurprisePromo) ...[
+          if (isSurprisePromo || selectedPromo != null) ...[
             const SizedBox(height: 10),
-            TextField(controller: phone, keyboardType: TextInputType.phone, decoration: const InputDecoration(labelText: 'Nomor WhatsApp *', hintText: 'Contoh: 081234567890')),
+            TextField(controller: phone, keyboardType: TextInputType.phone, decoration: InputDecoration(labelText: isSurprisePromo ? 'Nomor WhatsApp *' : 'Nomor WhatsApp (opsional)', hintText: 'Contoh: 081234567890')),
           ], 
           const SizedBox(height: 10),
           TextField(controller: note, maxLines: 2, textCapitalization: TextCapitalization.characters, decoration: const InputDecoration(labelText: 'Catatan pesanan (opsional)', hintText: 'Contoh: tanpa saus, ambil jam 15.00', helperText: 'Catatan akan tersimpan bersama transaksi')),
