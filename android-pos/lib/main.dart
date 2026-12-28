@@ -433,6 +433,7 @@ class _PosHomeState extends State<PosHome> {
     final note = TextEditingController();
     final paid = TextEditingController();
     String method = 'Tunai';
+    String paymentStatus = 'SUDAH DIBAYAR';
     final ok = await showDialog<bool>(
       context: context,
       builder: (context) => StatefulBuilder(builder: (context, setDialog) => AlertDialog(
@@ -453,7 +454,13 @@ class _PosHomeState extends State<PosHome> {
             onChanged: (v) => setDialog(() { method = v ?? 'Tunai'; paid.clear(); }),
           ),
           const SizedBox(height: 12),
-          if (method == 'Tunai') TextField(controller: paid, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Uang diterima', hintText: 'Isi nominal uang dari pelanggan')),
+          DropdownButtonFormField<String>(
+            value: paymentStatus,
+            decoration: const InputDecoration(labelText: 'Status pembayaran'),
+            items: const [DropdownMenuItem(value: 'SUDAH DIBAYAR', child: Text('Sudah Dibayar')), DropdownMenuItem(value: 'BELUM DIBAYAR', child: Text('Belum Dibayar'))],
+            onChanged: (v) => setDialog(() => paymentStatus = v ?? 'SUDAH DIBAYAR'),
+          ),
+          if (paymentStatus == 'SUDAH DIBAYAR' && method == 'Tunai') TextField(controller: paid, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Uang diterima', hintText: 'Isi nominal uang dari pelanggan')),
           const SizedBox(height: 8),
           Align(alignment: Alignment.centerLeft, child: Text('Total: ${formatRupiah(total)}', style: const TextStyle(fontWeight: FontWeight.bold))),
           if (selectedPromo != null) Align(alignment: Alignment.centerLeft, child: Text('Promo: ${selectedPromo!['NAMA_PROMO']}', style: const TextStyle(color: Color(0xFFB4532A)))),
@@ -472,7 +479,7 @@ class _PosHomeState extends State<PosHome> {
     customer.text = customer.text.trim().toUpperCase();
     note.text = note.text.trim().toUpperCase();
     final amount = num.tryParse(paid.text.replaceAll('.', '').replaceAll(',', '')) ?? 0;
-    if (method == 'Tunai' && (amount <= 0 || amount < total)) {
+    if (paymentStatus == 'SUDAH DIBAYAR' && method == 'Tunai' && (amount <= 0 || amount < total)) {
       _message('Uang diterima kurang dari total.');
       return;
     }
@@ -491,13 +498,13 @@ class _PosHomeState extends State<PosHome> {
                   final price=num.tryParse(product['HARGA']?.toString() ?? '') ?? 0;
                   return <String,dynamic>{'NAMA_PRODUK':product['NAMA'] ?? e['sku'],'QTY':qty,'HARGA':price,'TOTAL_BARIS':price*qty};
                 }).toList());
-      final paidAmount = method == 'Tunai' ? amount : total;
-      final changeAmount = paidAmount > total ? paidAmount-total : 0;
+      final paidAmount = paymentStatus == 'BELUM DIBAYAR' ? 0 : (method == 'Tunai' ? amount : total);
+      final changeAmount = paymentStatus == 'BELUM DIBAYAR' ? 0 : (paidAmount > total ? paidAmount-total : 0);
       final customerName=customer.text.trim().isEmpty?'Pelanggan umum':customer.text.trim();
       final localTransaction=<String,dynamic>{
         'ID_TRANSAKSI':txId,'WAKTU':now.toIso8601String(),'JENIS':'OFFLINE','PLATFORM':'KASIR ANDROID','KODE_PESANAN':txId,
         'NAMA_PELANGGAN':customerName,'NO_TELEPON':phone.text.trim(),'SUBTOTAL':total,'DISKON':0,'TOTAL':total,
-        'METODE_BAYAR':method,'STATUS_BAYAR':'SUDAH DIBAYAR',
+        'METODE_BAYAR':method,'STATUS_BAYAR':paymentStatus,
         'STATUS_PESANAN':isSurprisePromo?'MENUNGGU_SINKRONISASI_SURPRISE':'MENUNGGU_SINKRONISASI',
         'CATATAN':note.text.trim(),'DIBUAT_OLEH':selectedStaff,'MODE_PENGERJAAN':isSurprisePromo?'KEEP_SURPRISE':'ANTREAN',
         'UANG_DITERIMA':paidAmount,'KEMBALIAN':changeAmount,'KODE_PROMO':selectedPromo == null ? '' : selectedPromo!['KODE_PROMO'] ?? '',
@@ -506,7 +513,7 @@ class _PosHomeState extends State<PosHome> {
       final payload=<String,dynamic>{
         'clientTransactionId':txId,'transactionId':txId,'customer':customerName,'phone':phone.text.trim(),
         'promoId':selectedPromoId,'note':note.text.trim(),'createdBy':selectedStaff,'method':method,
-        'amountReceived':amount,'items':isSurprisePromo?<Map<String,dynamic>>[]:checkoutItems,
+        'amountReceived':paidAmount,'paymentStatus':paymentStatus,'items':isSurprisePromo?<Map<String,dynamic>>[]:checkoutItems,
       };
       await PosLocalStore.instance.saveSale(id:txId,transaction:localTransaction,action:'saveCashierOrder',payload:payload);
       final prefs=await SharedPreferences.getInstance();
@@ -514,10 +521,10 @@ class _PosHomeState extends State<PosHome> {
       if(!mounted)return;
       setState(() { cart.clear(); selectedPromoId = null; });
       PosSound.play('success');
-      _showReceiptPreview(transactionId:txId,customer:customerName,note:note.text.trim(),items:savedItems,total:total,paid:paidAmount,change:changeAmount,method:method,staffName:selectedStaff);
+      _showReceiptPreview(transactionId:txId,customer:customerName,phone:phone.text.trim(),note:note.text.trim(),items:savedItems,total:total,paid:paidAmount,change:changeAmount,method:method,paymentStatus:paymentStatus,staffName:selectedStaff);
       _message('Transaksi $txId tersimpan di perangkat. Sinkronisasi berjalan otomatis.');
       if(auto){
-        _printSavedReceipt(prefs:prefs,transactionId:txId,items:savedItems,total:total,paid:paidAmount,change:changeAmount,method:method,staffName:selectedStaff,customerName:customerName,noteText:note.text.trim());
+        _printSavedReceipt(prefs:prefs,transactionId:txId,items:savedItems,total:total,paid:paidAmount,change:changeAmount,method:method,paymentStatus:paymentStatus,phone:phone.text.trim(),staffName:selectedStaff,customerName:customerName,noteText:note.text.trim());
       }
       unawaited(_syncOutbox());
     } catch (e) {
@@ -567,6 +574,8 @@ class _PosHomeState extends State<PosHome> {
     required num paid,
     required num change,
     required String method,
+    required String paymentStatus,
+    required String phone,
     required String staffName,
     required String customerName,
     required String noteText,
@@ -597,6 +606,8 @@ class _PosHomeState extends State<PosHome> {
         paid: paid,
         change: change,
         paymentMethod: method,
+        paymentStatus: paymentStatus,
+        phone: phone,
         staff: staffName,
       );
       if (mounted) _message('Struk $transactionId berhasil dicetak.');
@@ -608,12 +619,14 @@ class _PosHomeState extends State<PosHome> {
   void _showReceiptPreview({
     required String transactionId,
     required String customer,
+    required String phone,
     required String note,
     required List<Map> items,
     required num total,
     required num paid,
     required num change,
     required String method,
+    required String paymentStatus,
     required String staffName,
   }) {
     final receiptKey = GlobalKey();
@@ -635,6 +648,7 @@ class _PosHomeState extends State<PosHome> {
                 const Divider(),
                 Text('No: $transactionId'),
                 Text('Pelanggan: $customer'),
+                if (phone.trim().isNotEmpty) Text('WhatsApp: $phone'),
                 Text('Kasir: $staffName'),
                 if (note.isNotEmpty) Text('Catatan: $note'),
                 const Divider(),
@@ -647,8 +661,8 @@ class _PosHomeState extends State<PosHome> {
                 )),
                 const Divider(),
                 _receiptLine('TOTAL', total),
-                _receiptLine('DIBAYAR', paid),
-                _receiptLine('KEMBALIAN', change),
+                Text('STATUS: $paymentStatus', style: TextStyle(fontWeight: FontWeight.w900, color: paymentStatus == 'BELUM DIBAYAR' ? Colors.red : Colors.green)),
+                if (paymentStatus == 'SUDAH DIBAYAR') ...[_receiptLine('DIBAYAR', paid), _receiptLine('KEMBALIAN', change)],
                 Text('Metode: $method'),
                 const SizedBox(height: 8),
                 const Center(child: Text('Terima kasih')),
@@ -687,6 +701,7 @@ class _PosHomeState extends State<PosHome> {
               await _printSavedReceipt(
                 prefs: p, transactionId: transactionId, items: items,
                 total: total, paid: paid, change: change, method: method,
+                paymentStatus: paymentStatus, phone: phone,
                 staffName: staffName, customerName: customer, noteText: note,
               );
             },
