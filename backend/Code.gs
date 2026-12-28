@@ -649,8 +649,10 @@ function saveCashierOrder(payload) {
     const received=paymentStatus==="BELUM DIBAYAR"?0:(method.toLowerCase()==="tunai"?Number(payload.amountReceived):total);
     if(!Number.isFinite(received)||received<total && paymentStatus==="SUDAH DIBAYAR") throw new Error("Uang diterima kurang dari total transaksi.");
     const change=paymentStatus==="BELUM DIBAYAR"?0:Math.max(0,received-total),id=String(payload._clientTransactionId || nextOrderId_()),now=new Date();
-    const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"OFFLINE",PLATFORM:"KASIR",KODE_PESANAN:id,NAMA_PELANGGAN:String(payload.customer||"Pelanggan Offline"),SUBTOTAL:total,DISKON:0,TOTAL:total,METODE_BAYAR:method,STATUS_BAYAR:paymentStatus,STATUS_PESANAN:"BARU",CATATAN:String(payload.note||""),DIBUAT_OLEH:String(payload.createdBy).trim(),TANGGAL_AMBIL:"",WAKTU_AMBIL:"",MODE_PENGERJAAN:"ANTREAN",UANG_DITERIMA:received,KEMBALIAN:change,BUKTI_BAYAR:"",KODE_PROMO:promo?promo.KODE_PROMO:"",NAMA_PROMO:promo?promo.NAMA_PROMO:""};
+    const phone=normalizePhoneForStorage_(payload.phone||"");
+    const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"OFFLINE",PLATFORM:"KASIR",KODE_PESANAN:id,NAMA_PELANGGAN:String(payload.customer||"Pelanggan Offline"),NO_TELEPON:phone,SUBTOTAL:total,DISKON:0,TOTAL:total,METODE_BAYAR:method,STATUS_BAYAR:paymentStatus,STATUS_PESANAN:"BARU",CATATAN:String(payload.note||""),DIBUAT_OLEH:String(payload.createdBy).trim(),TANGGAL_AMBIL:"",WAKTU_AMBIL:"",MODE_PENGERJAAN:"ANTREAN",UANG_DITERIMA:received,KEMBALIAN:change,BUKTI_BAYAR:"",KODE_PROMO:promo?promo.KODE_PROMO:"",NAMA_PROMO:promo?promo.NAMA_PROMO:""};
     const txHeaders=txSh.getRange(1,1,1,txSh.getLastColumn()).getValues()[0].map(String);
+    if(phone)formatPhoneColumnAsText_(txSh);
     txSh.appendRow(txHeaders.map(h=>tx[h]!==undefined?tx[h]:""));
     const detailHeaders=detailSh.getRange(1,1,1,detailSh.getLastColumn()).getValues()[0].map(String);
     const detailRows=items.map((it,i)=>{const obj={ID_DETAIL:id+"-"+(i+1),ID_TRANSAKSI:id,SKU:it.sku,NAMA_PRODUK:it.name,HARGA:it.price,QTY:it.qty,CATATAN:it.note,TOTAL_BARIS:it.line};return detailHeaders.map(h=>obj[h]!==undefined?obj[h]:"");});
