@@ -477,7 +477,8 @@ function saveOrder(payload) {
     const menu = readObjects_(ss.getSheetByName("MENU"));
     const paymentMethod = orderType === "OFFLINE" ? "Belum dipilih" : String(payload.method || "Tunai");
     const methodKey = paymentMethod.trim().toUpperCase();
-    const payStatus = (methodKey === "QRIS" || methodKey === "TRANSFER") ? "MENUNGGU VERIFIKASI" : "BELUM DIBAYAR";
+    const requestedPayStatus=String(payload.paymentStatus||"").toUpperCase();
+    const payStatus=requestedPayStatus==="BELUM DIBAYAR"?"BELUM DIBAYAR":((methodKey==="QRIS"||methodKey==="TRANSFER")?"MENUNGGU VERIFIKASI":"BELUM DIBAYAR");
     let promo = null, items = [];
     if (payload.promoId) {
       const todayPromo = Utilities.formatDate(new Date(), TZ, "yyyy-MM-dd");
@@ -491,7 +492,7 @@ function saveOrder(payload) {
         const price = Number(promo.HARGA_PAKET || 0);
         if (!Number.isFinite(price) || price <= 0) throw new Error("Harga Paket Surprise tidak valid.");
         // Pembelian Surprise selalu menunggu konfirmasi Owner sebelum hak dapat digunakan.
-        const surprisePayStatus = "MENUNGGU VERIFIKASI";
+        const surprisePayStatus = String(payload.paymentStatus||"").toUpperCase()==="BELUM DIBAYAR"?"BELUM DIBAYAR":"MENUNGGU VERIFIKASI";
         lock.waitLock(20000); lockAcquired = true;
     const id = nextOrderId_(), now = new Date();
         const tx = {ID_TRANSAKSI:id,WAKTU:now,JENIS:"SURPRISE",PLATFORM:String(payload.platform||"ORDER ONLINE"),KODE_PESANAN:id,NAMA_PELANGGAN:String(payload.customer),NO_TELEPON:phone,ALAMAT:"",SUBTOTAL:price,DISKON:0,TOTAL:price,METODE_BAYAR:paymentMethod,STATUS_BAYAR:surprisePayStatus,STATUS_PESANAN:"DISIMPAN",CATATAN:"PEMBELIAN PAKET SURPRISE · DISIMPAN UNTUK PENGAMBILAN",DIBUAT_OLEH:"ORDER ONLINE",TANGGAL_AMBIL:"",WAKTU_AMBIL:"",MODE_PENGERJAAN:"KEEP_SURPRISE",UANG_DITERIMA:0,KEMBALIAN:0,KODE_PROMO:promo.KODE_PROMO||"",NAMA_PROMO:promo.NAMA_PROMO||""};
@@ -598,11 +599,12 @@ function saveCashierOrder(payload) {
         const price=Number(promo.HARGA_PAKET||0);
         if(!Number.isFinite(price)||price<=0) throw new Error("Harga Paket Surprise tidak valid.");
         const method=String(payload.method||"Tunai");
-        const received=method.toLowerCase()==="tunai"?Number(payload.amountReceived):price;
-        if(!Number.isFinite(received)||received<price) throw new Error("Uang diterima kurang dari harga Paket Surprise.");
-        const now=new Date(), id=String(payload._clientTransactionId || nextOrderId_()), change=Math.max(0,received-price);
+        const paymentStatus=String(payload.paymentStatus||"SUDAH DIBAYAR").toUpperCase()==="BELUM DIBAYAR"?"BELUM DIBAYAR":"SUDAH DIBAYAR";
+        const received=paymentStatus==="BELUM DIBAYAR"?0:(method.toLowerCase()==="tunai"?Number(payload.amountReceived):price);
+        if(!Number.isFinite(received)||received<price && paymentStatus==="SUDAH DIBAYAR") throw new Error("Uang diterima kurang dari harga Paket Surprise.");
+        const now=new Date(), id=String(payload._clientTransactionId || nextOrderId_()), change=paymentStatus==="BELUM DIBAYAR"?0:Math.max(0,received-price);
         const customer=String(payload.customer||"Pelanggan Surprise").trim().toUpperCase();
-        const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"OFFLINE",PLATFORM:"KASIR",KODE_PESANAN:id,NAMA_PELANGGAN:customer,NO_TELEPON:phone,SUBTOTAL:price,DISKON:0,TOTAL:price,METODE_BAYAR:method,STATUS_BAYAR:"SUDAH DIBAYAR",STATUS_PESANAN:"DISIMPAN",CATATAN:"PEMBELIAN PAKET SURPRISE · HAK DISIMPAN",DIBUAT_OLEH:String(payload.createdBy).trim(),MODE_PENGERJAAN:"KEEP_SURPRISE",UANG_DITERIMA:received,KEMBALIAN:change,KODE_PROMO:promo.KODE_PROMO||"",NAMA_PROMO:promo.NAMA_PROMO||""};
+        const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"OFFLINE",PLATFORM:"KASIR",KODE_PESANAN:id,NAMA_PELANGGAN:customer,NO_TELEPON:phone,SUBTOTAL:price,DISKON:0,TOTAL:price,METODE_BAYAR:method,STATUS_BAYAR:paymentStatus,STATUS_PESANAN:"DISIMPAN",CATATAN:"PEMBELIAN PAKET SURPRISE · HAK DISIMPAN",DIBUAT_OLEH:String(payload.createdBy).trim(),MODE_PENGERJAAN:"KEEP_SURPRISE",UANG_DITERIMA:received,KEMBALIAN:change,KODE_PROMO:promo.KODE_PROMO||"",NAMA_PROMO:promo.NAMA_PROMO||""};
         const th=txSh.getRange(1,1,1,txSh.getLastColumn()).getValues()[0].map(String);formatPhoneColumnAsText_(txSh);txSh.appendRow(th.map(h=>tx[h]!==undefined?tx[h]:""));
         const detailHeaders=detailSh.getRange(1,1,1,detailSh.getLastColumn()).getValues()[0].map(String);
         const rightRows=[];
@@ -615,7 +617,7 @@ function saveCashierOrder(payload) {
           rightRows.push({ID_HAK:"HAK-"+Utilities.getUuid().replace(/-/g,"").slice(0,10).toUpperCase(),ID_PEMBELIAN:id,ID_PROMO:promo.ID_PROMO,NAMA_PROMO:promo.NAMA_PROMO,NAMA_PELANGGAN:customer,NO_TELEPON:phone,SKU:m.SKU,NAMA_MENU:m.NAMA,QTY_AWAL:qty,QTY_TERPAKAI:0,SISA_HAK:qty,STATUS:"AKTIF",DIBUAT_PADA:now});
         });
         appendObjectsBatch_("HAK_SURPRISE",rightRows);
-        appendObject_("PEMBAYARAN",{ID_PEMBAYARAN:"BYR-"+Utilities.getUuid().slice(0,8),ID_TRANSAKSI:id,WAKTU:now,METODE:method,NOMINAL:price,STATUS:"SUDAH DIBAYAR",UANG_DITERIMA:received,KEMBALIAN:change});
+        if(paymentStatus==="SUDAH DIBAYAR") appendObject_("PEMBAYARAN",{ID_PEMBAYARAN:"BYR-"+Utilities.getUuid().slice(0,8),ID_TRANSAKSI:id,WAKTU:now,METODE:method,NOMINAL:price,STATUS:"SUDAH DIBAYAR",UANG_DITERIMA:received,KEMBALIAN:change});
         log_("PEMBELIAN PAKET SURPRISE",id,customer+" · "+phone+" · "+promo.KODE_PROMO);
         return {ok:true,id,total:price,change,staff:tx.DIBUAT_OLEH,promoCode:promo.KODE_PROMO||"",promoName:promo.NAMA_PROMO||"",surprisePurchase:true,phone,items:sourceItems.map(it=>({NAMA_PRODUK:it.NAMA_MENU||"Menu Surprise",QTY:Number(it.QTY)||1,HARGA:0,TOTAL_BARIS:0,CATATAN:"HAK SURPRISE"}))};
       }
@@ -643,17 +645,18 @@ function saveCashierOrder(payload) {
     });
     const total=items.reduce((n,x)=>n+x.line,0);
     const method=String(payload.method||"Tunai");
-    const received=method.toLowerCase()==="tunai"?Number(payload.amountReceived):total;
-    if(!Number.isFinite(received)||received<total) throw new Error("Uang diterima kurang dari total transaksi.");
-    const change=Math.max(0,received-total),id=String(payload._clientTransactionId || nextOrderId_()),now=new Date();
-    const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"OFFLINE",PLATFORM:"KASIR",KODE_PESANAN:id,NAMA_PELANGGAN:String(payload.customer||"Pelanggan Offline"),SUBTOTAL:total,DISKON:0,TOTAL:total,METODE_BAYAR:method,STATUS_BAYAR:"SUDAH DIBAYAR",STATUS_PESANAN:"BARU",CATATAN:String(payload.note||""),DIBUAT_OLEH:String(payload.createdBy).trim(),TANGGAL_AMBIL:"",WAKTU_AMBIL:"",MODE_PENGERJAAN:"ANTREAN",UANG_DITERIMA:received,KEMBALIAN:change,BUKTI_BAYAR:"",KODE_PROMO:promo?promo.KODE_PROMO:"",NAMA_PROMO:promo?promo.NAMA_PROMO:""};
+    const paymentStatus=String(payload.paymentStatus||"SUDAH DIBAYAR").toUpperCase()==="BELUM DIBAYAR"?"BELUM DIBAYAR":"SUDAH DIBAYAR";
+    const received=paymentStatus==="BELUM DIBAYAR"?0:(method.toLowerCase()==="tunai"?Number(payload.amountReceived):total);
+    if(!Number.isFinite(received)||received<total && paymentStatus==="SUDAH DIBAYAR") throw new Error("Uang diterima kurang dari total transaksi.");
+    const change=paymentStatus==="BELUM DIBAYAR"?0:Math.max(0,received-total),id=String(payload._clientTransactionId || nextOrderId_()),now=new Date();
+    const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"OFFLINE",PLATFORM:"KASIR",KODE_PESANAN:id,NAMA_PELANGGAN:String(payload.customer||"Pelanggan Offline"),SUBTOTAL:total,DISKON:0,TOTAL:total,METODE_BAYAR:method,STATUS_BAYAR:paymentStatus,STATUS_PESANAN:"BARU",CATATAN:String(payload.note||""),DIBUAT_OLEH:String(payload.createdBy).trim(),TANGGAL_AMBIL:"",WAKTU_AMBIL:"",MODE_PENGERJAAN:"ANTREAN",UANG_DITERIMA:received,KEMBALIAN:change,BUKTI_BAYAR:"",KODE_PROMO:promo?promo.KODE_PROMO:"",NAMA_PROMO:promo?promo.NAMA_PROMO:""};
     const txHeaders=txSh.getRange(1,1,1,txSh.getLastColumn()).getValues()[0].map(String);
     txSh.appendRow(txHeaders.map(h=>tx[h]!==undefined?tx[h]:""));
     const detailHeaders=detailSh.getRange(1,1,1,detailSh.getLastColumn()).getValues()[0].map(String);
     const detailRows=items.map((it,i)=>{const obj={ID_DETAIL:id+"-"+(i+1),ID_TRANSAKSI:id,SKU:it.sku,NAMA_PRODUK:it.name,HARGA:it.price,QTY:it.qty,CATATAN:it.note,TOTAL_BARIS:it.line};return detailHeaders.map(h=>obj[h]!==undefined?obj[h]:"");});
     if(detailRows.length)detailSh.getRange(detailSh.getLastRow()+1,1,detailRows.length,detailHeaders.length).setValues(detailRows);
-    log_("PESANAN KASIR",id,promo?"Promo "+promo.KODE_PROMO+" digunakan":"Transaksi offline dibayar lunas");
-    return {ok:true,id,total,change,staff:tx.DIBUAT_OLEH,promoCode:promo?promo.KODE_PROMO:"",promoName:promo?promo.NAMA_PROMO:"",items:items.map(x=>({NAMA_PRODUK:x.name,QTY:x.qty,HARGA:x.price,TOTAL_BARIS:x.line,CATATAN:x.note}))};
+    log_("PESANAN KASIR",id,(promo?"Promo "+promo.KODE_PROMO+" digunakan":"Transaksi offline")+" · "+paymentStatus);
+    return {ok:true,id,total,change,staff:tx.DIBUAT_OLEH,paymentStatus,phone:String(payload.phone||""),customer:tx.NAMA_PELANGGAN,method,promoCode:promo?promo.KODE_PROMO:"",promoName:promo?promo.NAMA_PROMO:"",items:items.map(x=>({NAMA_PRODUK:x.name,QTY:x.qty,HARGA:x.price,TOTAL_BARIS:x.line,CATATAN:x.note}))};
   } finally { if (lockAcquired) lock.releaseLock(); }
 }
 
@@ -695,10 +698,11 @@ function ownerKeepPromo(token,payload) {
     const total=isSurprise?Number(promo.HARGA_PAKET||0):items.reduce((s,x)=>s+x.line,0);
     if(!Number.isFinite(total)||total<0) throw new Error("Total promo tidak valid.");
     const method=String(payload.method||"Tunai");
-    const received=method.toLowerCase()==="tunai"?Number(payload.amountReceived):total;
-    if(!Number.isFinite(received)||received<total) throw new Error("Pembayaran kurang dari total promo.");
-    const now=new Date(),id=nextOrderId_(),change=Math.max(0,received-total);
-    const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"OFFLINE",PLATFORM:"OWNER KEEP PROMO",KODE_PESANAN:id,NAMA_PELANGGAN:customer,NO_TELEPON:phone,SUBTOTAL:total,DISKON:0,TOTAL:total,METODE_BAYAR:method,STATUS_BAYAR:"SUDAH DIBAYAR",STATUS_PESANAN:"DISIMPAN",CATATAN:"KEEP "+(isSurprise?"SURPRISE":"PROMO")+" · HAK DISIMPAN UNTUK DIJADWALKAN DI KASIR",DIBUAT_OLEH:staff,MODE_PENGERJAAN:"KEEP_PROMO",UANG_DITERIMA:received,KEMBALIAN:change,KODE_PROMO:promo.KODE_PROMO||"",NAMA_PROMO:promo.NAMA_PROMO||""};
+    const paymentStatus=String(payload.paymentStatus||"SUDAH DIBAYAR").toUpperCase()==="BELUM DIBAYAR"?"BELUM DIBAYAR":"SUDAH DIBAYAR";
+    const received=paymentStatus==="BELUM DIBAYAR"?0:(method.toLowerCase()==="tunai"?Number(payload.amountReceived):total);
+    if(!Number.isFinite(received)||received<total && paymentStatus==="SUDAH DIBAYAR") throw new Error("Pembayaran kurang dari total promo.");
+    const now=new Date(),id=nextOrderId_(),change=paymentStatus==="BELUM DIBAYAR"?0:Math.max(0,received-total);
+    const tx={ID_TRANSAKSI:id,WAKTU:now,JENIS:"OFFLINE",PLATFORM:"OWNER KEEP PROMO",KODE_PESANAN:id,NAMA_PELANGGAN:customer,NO_TELEPON:phone,SUBTOTAL:total,DISKON:0,TOTAL:total,METODE_BAYAR:method,STATUS_BAYAR:paymentStatus,STATUS_PESANAN:"DISIMPAN",CATATAN:"KEEP "+(isSurprise?"SURPRISE":"PROMO")+" · HAK DISIMPAN UNTUK DIJADWALKAN DI KASIR",DIBUAT_OLEH:staff,MODE_PENGERJAAN:"KEEP_PROMO",UANG_DITERIMA:received,KEMBALIAN:change,KODE_PROMO:promo.KODE_PROMO||"",NAMA_PROMO:promo.NAMA_PROMO||""};
     const txSh=ss.getSheetByName("TRANSAKSI"), th=txSh.getRange(1,1,1,txSh.getLastColumn()).getValues()[0].map(String);
     formatPhoneColumnAsText_(txSh);
     txSh.appendRow(th.map(h=>tx[h]!==undefined?tx[h]:""));
@@ -706,9 +710,9 @@ function ownerKeepPromo(token,payload) {
     const dr=items.map((it,i)=>{const o={ID_DETAIL:id+"-"+(i+1),ID_TRANSAKSI:id,SKU:it.sku,NAMA_PRODUK:it.name,HARGA:it.price,QTY:it.qty,CATATAN:"KEEP PROMO "+promo.KODE_PROMO,TOTAL_BARIS:it.line};return dh.map(h=>o[h]!==undefined?o[h]:"");});
     if(dr.length)detailSh.getRange(detailSh.getLastRow()+1,1,dr.length,dh.length).setValues(dr);
     appendObjectsBatch_("HAK_PROMO",items.map(it=>({ID_HAK:"HP-"+Utilities.getUuid().replace(/-/g,"").slice(0,10).toUpperCase(),ID_PEMBELIAN:id,ID_PROMO:promo.ID_PROMO,KODE_PROMO:promo.KODE_PROMO,NAMA_PROMO:promo.NAMA_PROMO,NAMA_PELANGGAN:customer,NO_TELEPON:phone,SKU:it.sku,NAMA_MENU:it.name,HARGA_SATUAN:it.price,QTY_AWAL:it.qty,QTY_TERPAKAI:0,SISA_HAK:it.qty,STATUS:"AKTIF",DIBUAT_PADA:now,ID_PENGAMBILAN:""})));
-    appendObject_("PEMBAYARAN",{ID_PEMBAYARAN:"BYR-"+Utilities.getUuid().slice(0,8),ID_TRANSAKSI:id,WAKTU:now,METODE:method,NOMINAL:total,STATUS:"SUDAH DIBAYAR",UANG_DITERIMA:received,KEMBALIAN:change});
-    log_("KEEP PROMO DIBUAT",id,customer+" · "+phone+" · "+promo.KODE_PROMO);
-    return {ok:true,id:id,total:total,change:change,rightsCreated:items.length};
+    if(paymentStatus==="SUDAH DIBAYAR") appendObject_("PEMBAYARAN",{ID_PEMBAYARAN:"BYR-"+Utilities.getUuid().slice(0,8),ID_TRANSAKSI:id,WAKTU:now,METODE:method,NOMINAL:total,STATUS:"SUDAH DIBAYAR",UANG_DITERIMA:received,KEMBALIAN:change});
+    log_("KEEP PROMO DIBUAT",id,customer+" · "+phone+" · "+promo.KODE_PROMO+" · "+paymentStatus);
+    return {ok:true,id:id,total:total,change:change,rightsCreated:items.length,paymentStatus,phone,customer,method,items:items.map(x=>({NAMA_PRODUK:x.name,QTY:x.qty,HARGA:x.price,TOTAL_BARIS:x.line}))};
   } finally {lock.releaseLock();}
 }
 function findPromoRights(phone) {
