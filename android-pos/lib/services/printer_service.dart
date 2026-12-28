@@ -87,6 +87,8 @@ class PrinterService {
     required num paid,
     required num change,
     required String paymentMethod,
+    String paymentStatus = 'SUDAH DIBAYAR',
+    String phone = '',
     required String staff,
     String? mac,
   }) async {
@@ -103,6 +105,7 @@ class PrinterService {
     out.addAll([10]);
     out.addAll(_text('Pelanggan: $customer'));
     out.addAll([10]);
+    if (phone.trim().isNotEmpty) { out.addAll(_text('WhatsApp: $phone')); out.addAll([10]); }
     out.addAll(_text('Kasir: $staff'));
     out.addAll([10]);
     if (note.trim().isNotEmpty) {
@@ -125,10 +128,14 @@ class PrinterService {
     out.addAll([10]);
     out.addAll(_text(_line('TOTAL', _rupiah(total), cols)));
     out.addAll([10]);
-    out.addAll(_text(_line('DIBAYAR', _rupiah(paid), cols)));
+    out.addAll(_text('STATUS: $paymentStatus'));
     out.addAll([10]);
-    out.addAll(_text(_line('KEMBALIAN', _rupiah(change), cols)));
-    out.addAll([10]);
+    if (paymentStatus == 'SUDAH DIBAYAR') {
+      out.addAll(_text(_line('DIBAYAR', _rupiah(paid), cols)));
+      out.addAll([10]);
+      out.addAll(_text(_line('KEMBALIAN', _rupiah(change), cols)));
+      out.addAll([10]);
+    }
     out.addAll(_text('Metode: $paymentMethod'));
     out.addAll([10, 10, 0x1B, 0x61, 0x01]);
     out.addAll(_text('Terima kasih'));
