@@ -2017,7 +2017,7 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
     try{final r=await widget.api.call('ownerGetPromoData',{'ownerToken':widget.ownerToken});promos=(r['promos'] as List? ?? []).whereType<Map>().where((p)=>['LANGSUNG','SURPRISE'].contains((p['JENIS_PROMO']??'').toString().toUpperCase())&&(p['STATUS']??'').toString().toUpperCase()=='AKTIF').toList();}
     catch(e){if(mounted)_showTopNotice(context, SnackBar(content:Text(e.toString())));return;}
     if(promos.isEmpty){_showTopNotice(context, const SnackBar(content:Text('Belum ada promo aktif untuk KEEP.')));return;}
-    String? promoId=promos.first['ID_PROMO'].toString();String method='Tunai';
+    String? promoId=promos.first['ID_PROMO'].toString();String method='Tunai';String paymentStatus='SUDAH DIBAYAR';
     num totalFor(String? id){final p=promos.firstWhere((x)=>x['ID_PROMO'].toString()==id);if((p['JENIS_PROMO']??'').toString().toUpperCase()=='SURPRISE')return num.tryParse(p['HARGA_PAKET']?.toString()??'')??0;return (p['items'] as List? ?? []).whereType<Map>().fold<num>(0,(sum,it){final q=num.tryParse(it['QTY']?.toString()??'')??0;final role=(it['PERAN']??'').toString().toUpperCase();final offer=(it['JENIS_PENAWARAN']??'').toString().toUpperCase();final normal=num.tryParse(it['HARGA_NORMAL']?.toString()??'')??0;final special=num.tryParse(it['HARGA_PROMO']?.toString()??'')??normal;return sum+q*(role=='BONUS'?0:offer=='HARGA_KHUSUS'?special:normal);});}
     paid.text=totalFor(promoId).toStringAsFixed(0);
     final ok=await showDialog<bool>(context:context,builder:(ctx)=>StatefulBuilder(builder:(ctx,refresh)=>AlertDialog(title:const Text('KEEP Promo'),content:SizedBox(width:440,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,children:[
@@ -2025,11 +2025,12 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
       TextField(controller:name,decoration:const InputDecoration(labelText:'Nama pelanggan *')),
       TextField(controller:phone,keyboardType:TextInputType.phone,decoration:const InputDecoration(labelText:'Nomor telepon / WhatsApp *')),
       DropdownButtonFormField<String>(value:method,decoration:const InputDecoration(labelText:'Metode pembayaran'),items:const ['Tunai','QRIS','Transfer'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>refresh(()=>method=v??'Tunai')),
-      TextField(controller:paid,keyboardType:TextInputType.number,decoration:InputDecoration(labelText:'Uang diterima · total '+formatRupiah(totalFor(promoId)))),
+      DropdownButtonFormField<String>(value:paymentStatus,decoration:const InputDecoration(labelText:'Status pembayaran'),items:const [DropdownMenuItem(value:'SUDAH DIBAYAR',child:Text('Sudah Dibayar')),DropdownMenuItem(value:'BELUM DIBAYAR',child:Text('Belum Dibayar'))],onChanged:(v)=>refresh(()=>paymentStatus=v??'SUDAH DIBAYAR')),
+      if(paymentStatus=='SUDAH DIBAYAR'&&method=='Tunai')TextField(controller:paid,keyboardType:TextInputType.number,decoration:InputDecoration(labelText:'Uang diterima · total '+formatRupiah(totalFor(promoId)))),
       const Text('Hak promo disimpan dan belum masuk antrean. Pelanggan mengambilnya nanti melalui Kasir > Cari Hak.',style:TextStyle(fontSize:12)),
     ]))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx,false),child:const Text('Batal')),FilledButton(onPressed:()=>Navigator.pop(ctx,true),child:const Text('Simpan KEEP'))])));
     if(ok!=true)return;
-    try{final r=await widget.api.call('ownerKeepPromo',{'ownerToken':widget.ownerToken,'promoId':promoId,'customer':name.text.trim(),'phone':phone.text.trim(),'method':method,'amountReceived':num.tryParse(paid.text)??0});if(mounted){_showTopNotice(context, SnackBar(content:Text('KEEP tersimpan: '+r['id'].toString())));await load();}}
+    try{final r=await widget.api.call('ownerKeepPromo',{'ownerToken':widget.ownerToken,'promoId':promoId,'customer':name.text.trim(),'phone':phone.text.trim(),'method':method,'paymentStatus':paymentStatus,'amountReceived':paymentStatus=='BELUM DIBAYAR'?0:(num.tryParse(paid.text)??0)});if(mounted){await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:const Text('Struk KEEP Promo'),content:SizedBox(width:380,child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[Text('No: ${r['id']}'),Text('Pelanggan: ${name.text.trim().toUpperCase()}'),Text('WhatsApp: ${phone.text.trim()}'),Text('Total: ${formatRupiah(r['total'])}'),Text('STATUS: ${r['paymentStatus']}',style:const TextStyle(fontWeight:FontWeight.bold)),const Text('Hak promo tersimpan dan belum masuk antrean.')])),actions:[FilledButton(onPressed:()=>Navigator.pop(c),child:const Text('Selesai'))]));_showTopNotice(context, SnackBar(content:Text('KEEP tersimpan: '+r['id'].toString())));await load();}}
     catch(e){if(mounted)_showTopNotice(context, SnackBar(content:Text(e.toString().replaceFirst('Exception: ',''))));}
   }
   Future<void> createOnlineOrder() async {
@@ -2037,7 +2038,7 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
     final activeMenu=menus.where((m)=>(m['STATUS']??'').toString().toUpperCase()=='AKTIF').toList();
     final promoList=(data['promos'] as List? ?? []).whereType<Map>().where((p)=>(p['STATUS']??'').toString().toUpperCase()=='AKTIF').toList();
     if(activeMenu.isEmpty){_showTopNotice(context, const SnackBar(content:Text('Belum ada menu aktif.')));return;}
-    String? sku=activeMenu.first['SKU']?.toString(), promoId; String method='Tunai', pickupMode='QUEUE'; DateTime pickupDate=DateTime.now(); String pickupTime='11:00';
+    String? sku=activeMenu.first['SKU']?.toString(), promoId; String method='Tunai', pickupMode='QUEUE', paymentStatus='BELUM DIBAYAR'; DateTime pickupDate=DateTime.now(); String pickupTime='11:00';
     final cartItems=<Map<String,dynamic>>[];
     Map? selectedPromo(){for(final p in promoList){if(p['ID_PROMO']?.toString()==promoId)return p;}return null;}
     final ok=await showDialog<bool>(context:context,builder:(dc)=>StatefulBuilder(builder:(dc,refresh){
@@ -2056,7 +2057,8 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
           if(isSurprise)const Text('Paket Surprise tetap mengikuti alur pengambilan Surprise.',style:TextStyle(fontSize:12)),
         ],
         DropdownButtonFormField<String>(value:method,decoration:const InputDecoration(labelText:'Metode pembayaran'),items:const ['Tunai','QRIS','Transfer'].map((v)=>DropdownMenuItem(value:v,child:Text(v))).toList(),onChanged:(v)=>refresh(()=>method=v??'Tunai')),
-        if(isKeep)TextField(controller:received,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Uang diterima (Tunai)')),
+        DropdownButtonFormField<String>(value:paymentStatus,decoration:const InputDecoration(labelText:'Status pembayaran'),items:const [DropdownMenuItem(value:'BELUM DIBAYAR',child:Text('Belum Dibayar')),DropdownMenuItem(value:'MENUNGGU VERIFIKASI',child:Text('Menunggu Verifikasi'))],onChanged:(v)=>refresh(()=>paymentStatus=v??'BELUM DIBAYAR')),
+        if(isKeep&&paymentStatus!='BELUM DIBAYAR'&&method=='Tunai')TextField(controller:received,keyboardType:TextInputType.number,decoration:const InputDecoration(labelText:'Uang diterima (Tunai)')),
         DropdownButtonFormField<String>(value:pickupMode,decoration:const InputDecoration(labelText:'Waktu pengambilan'),items:const [DropdownMenuItem(value:'QUEUE',child:Text('Antrean sekarang')),DropdownMenuItem(value:'MANUAL',child:Text('Tentukan jadwal')),DropdownMenuItem(value:'KEEP',child:Text('KEEP / Simpan hak promo'))],onChanged:(v)=>refresh(()=>pickupMode=v??'QUEUE')),
         if(pickupMode=='MANUAL')Row(children:[Expanded(child:TextButton.icon(onPressed:()async{final d=await showDatePicker(context:dc,initialDate:pickupDate,firstDate:DateTime.now(),lastDate:DateTime.now().add(const Duration(days:90)));if(d!=null)refresh(()=>pickupDate=d);},icon:const Icon(Icons.calendar_month),label:Text(pickupDate.toIso8601String().substring(0,10)))),SizedBox(width:120,child:TextFormField(initialValue:pickupTime,decoration:const InputDecoration(labelText:'Jam HH:mm'),onChanged:(v)=>pickupTime=v))]),
         if(pickupMode!='KEEP' && !isSurprise)...[
@@ -2074,12 +2076,15 @@ class _OwnerDashboardPageState extends State<OwnerDashboardPage> {
     if(customer.text.trim().isEmpty||phone.text.trim().isEmpty||(pickupMode!='KEEP'&&address.text.trim().isEmpty)||(pickupMode=='KEEP'&&promoId==null)||((cartItems.isEmpty&&promoId==null))){_showTopNotice(context, const SnackBar(content:Text('Lengkapi nama, WhatsApp, alamat, serta menu atau promo. KEEP wajib memilih promo.')));return;}
     try{
       if(pickupMode=='KEEP'){
-        final result=await widget.api.call('ownerKeepPromo',{'ownerToken':widget.ownerToken,'customer':customer.text.trim(),'phone':phone.text.trim(),'promoId':promoId,'method':method,'amountReceived':num.tryParse(received.text)??0});
+        final result=await widget.api.call('ownerKeepPromo',{'ownerToken':widget.ownerToken,'customer':customer.text.trim(),'phone':phone.text.trim(),'promoId':promoId,'method':method,'paymentStatus':paymentStatus,'amountReceived':paymentStatus=='BELUM DIBAYAR'?0:(num.tryParse(received.text)??0)});
         if(!mounted)return;
-        _showTopNotice(context, SnackBar(content:Text('KEEP tersimpan. ID ${result['id']??'-'} · hak promo siap dicari di Kasir.')));
+        await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:const Text('Struk KEEP Promo Online'),content:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.start,children:[Text('No: ${result['id']}'),Text('Pelanggan: ${customer.text.trim()}'),Text('WhatsApp: ${phone.text.trim()}'),Text('Total: ${formatRupiah(result['total'])}'),Text('STATUS: ${result['paymentStatus']}',style:const TextStyle(fontWeight:FontWeight.bold)),const Text('Hak promo tersimpan untuk dijadwalkan melalui Kasir > Cari Hak.')] ),actions:[FilledButton(onPressed:()=>Navigator.pop(c),child:const Text('Selesai'))]));_showTopNotice(context, SnackBar(content:Text('KEEP tersimpan. ID ${result['id']??'-'} · hak promo siap dicari di Kasir.')));
       }else{
-        await widget.api.call('ownerCreateOnlineOrder',{'ownerToken':widget.ownerToken,'customer':customer.text.trim(),'customerPhone':phone.text.trim(),'customerAddress':address.text.trim(),'note':note.text.trim(),'items':cartItems,'promoId':promoId,'method':method,'pickupMode':pickupMode,'pickupDate':pickupMode=='MANUAL'?pickupDate.toIso8601String().substring(0,10):'','pickupTime':pickupMode=='MANUAL'?pickupTime:''});
+        final result=await widget.api.call('ownerCreateOnlineOrder',{'ownerToken':widget.ownerToken,'customer':customer.text.trim(),'customerPhone':phone.text.trim(),'customerAddress':address.text.trim(),'note':note.text.trim(),'items':cartItems,'promoId':promoId,'method':method,'paymentStatus':paymentStatus,'pickupMode':pickupMode,'pickupDate':pickupMode=='MANUAL'?pickupDate.toIso8601String().substring(0,10):'','pickupTime':pickupMode=='MANUAL'?pickupTime:''});
         if(!mounted)return;
+        final receiptOrder=result['order'] as Map? ?? {};
+        final receiptItems=(result['items'] as List? ?? []).whereType<Map>().toList();
+        await showDialog<void>(context:context,builder:(c)=>AlertDialog(title:const Text('Struk Pesanan Online'),content:SizedBox(width:380,child:SingleChildScrollView(child:Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[Text('No: ${result['id']??'-'}'),Text('Pelanggan: ${customer.text.trim()}'),Text('WhatsApp: ${phone.text.trim()}'),Text('Alamat: ${address.text.trim()}'),if((receiptOrder['TANGGAL_AMBIL']??'').toString().isNotEmpty)Text('Jadwal: ${receiptOrder['TANGGAL_AMBIL']} ${receiptOrder['WAKTU_AMBIL']??''}'),const Divider(),...receiptItems.map((it)=>Text('${it['NAMA_PRODUK']} x${it['QTY']} · ${formatRupiah(it['TOTAL_BARIS'])}')),const Divider(),Text('TOTAL: ${formatRupiah(result['total'])}'),Text('STATUS: ${result['paymentStatus']??paymentStatus}',style:const TextStyle(fontWeight:FontWeight.bold)),Text('Metode: $method')]))),actions:[FilledButton(onPressed:()=>Navigator.pop(c),child:const Text('Selesai'))]));
         _showTopNotice(context, const SnackBar(content:Text('Pesanan online tersimpan.')));
       }
       await load();
