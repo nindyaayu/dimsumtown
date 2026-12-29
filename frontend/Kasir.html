@@ -200,6 +200,7 @@ function closeReceipt(){document.getElementById('receiptModal').classList.add('h
 function getReceiptPaperWidth(){const saved=localStorage.getItem('dimsumtown_receipt_width');return saved==='80'?'80':'58'}
 function saveReceiptPaperWidth(value){const width=value==='80'?'80':'58';localStorage.setItem('dimsumtown_receipt_width',width);applyReceiptPaperWidth(width)}
 function applyReceiptPaperWidth(value){const width=value==='80'?'80':'58';const select=document.getElementById('receiptPaperWidth');if(select)select.value=width;let style=document.getElementById('receiptDynamicPrintStyle');if(!style){style=document.createElement('style');style.id='receiptDynamicPrintStyle';document.head.appendChild(style)}style.textContent='@media print{@page{size:'+width+'mm auto;margin:3mm}:root{--receipt-content-width:'+(Number(width)-6)+'mm}}'}
+function formatPhoneDisplay(value){let d=String(value||'').replace(/\D/g,'');if(!d)return '';let prefix='';if(d.startsWith('62')){prefix='+62 ';d=d.slice(2)}else if(d.startsWith('0')){prefix='0';d=d.slice(1)}const groups=d.match(/.{1,4}/g)||[];return prefix+groups.join('-')}
 function receiptText(text,opts={}){return Object.assign({type:'text',text:String(text==null?'':text)},opts)}
 function receiptRow(left,right,opts={}){return Object.assign({type:'row',left:String(left==null?'':left),right:String(right==null?'':right)},opts)}
 function buildCleanterReceipt(){
@@ -210,7 +211,8 @@ function buildCleanterReceipt(){
  content.push({type:'divider'});
  content.push(receiptRow('No. Transaksi',data.id||o.ID_TRANSAKSI||''));
  content.push(receiptRow('Pelanggan',o.NAMA_PELANGGAN||''));
- if(o.NO_TELEPON)content.push(receiptRow('WhatsApp',o.NO_TELEPON));
+ if(o.NO_TELEPON)content.push(receiptRow('WhatsApp',formatPhoneDisplay(o.NO_TELEPON)));
+ if(o.TANGGAL_AMBIL||o.WAKTU_AMBIL)content.push(receiptRow('Pengambilan',[o.TANGGAL_AMBIL?new Date(String(o.TANGGAL_AMBIL).slice(0,10)+'T00:00:00').toLocaleDateString('id-ID'):'',o.WAKTU_AMBIL].filter(Boolean).join(' · ')));
  if(String(o.JENIS||'').toUpperCase()==='ONLINE'&&o.ALAMAT){content.push(receiptText('Alamat: '+o.ALAMAT));}
  content.push(receiptRow('Petugas',o.DIBUAT_OLEH||'—'));
  if(o.KODE_PROMO)content.push(receiptRow('Promo',String(o.KODE_PROMO)+(o.NAMA_PROMO?' · '+o.NAMA_PROMO:'')));
