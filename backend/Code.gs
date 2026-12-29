@@ -711,7 +711,7 @@ function ownerKeepPromo(token,payload) {
     const detailSh=ss.getSheetByName("DETAIL_TRANSAKSI"), dh=detailSh.getRange(1,1,1,detailSh.getLastColumn()).getValues()[0].map(String);
     const dr=items.map((it,i)=>{const o={ID_DETAIL:id+"-"+(i+1),ID_TRANSAKSI:id,SKU:it.sku,NAMA_PRODUK:it.name,HARGA:it.price,QTY:it.qty,CATATAN:"KEEP PROMO "+promo.KODE_PROMO,TOTAL_BARIS:it.line};return dh.map(h=>o[h]!==undefined?o[h]:"");});
     if(dr.length)detailSh.getRange(detailSh.getLastRow()+1,1,dr.length,dh.length).setValues(dr);
-    appendObjectsBatch_("HAK_PROMO",items.map(it=>({ID_HAK:"HP-"+Utilities.getUuid().replace(/-/g,"").slice(0,10).toUpperCase(),ID_PEMBELIAN:id,ID_PROMO:promo.ID_PROMO,KODE_PROMO:promo.KODE_PROMO,NAMA_PROMO:promo.NAMA_PROMO,NAMA_PELANGGAN:customer,NO_TELEPON:phone,SKU:it.sku,NAMA_MENU:it.name,HARGA_SATUAN:it.price,QTY_AWAL:it.qty,QTY_TERPAKAI:0,SISA_HAK:it.qty,STATUS:"AKTIF",DIBUAT_PADA:now,ID_PENGAMBILAN:""})));
+    appendObjectsBatch_("HAK_PROMO",items.map(it=>({ID_HAK:"HP-"+Utilities.getUuid().replace(/-/g,"").slice(0,10).toUpperCase(),ID_PEMBELIAN:id,ID_PROMO:promo.ID_PROMO,KODE_PROMO:promo.KODE_PROMO,NAMA_PROMO:promo.NAMA_PROMO,NAMA_PELANGGAN:customer,NO_TELEPON:phone,SKU:it.sku,NAMA_MENU:it.name,HARGA_SATUAN:it.price,QTY_AWAL:it.qty,QTY_TERPAKAI:0,SISA_HAK:it.qty,STATUS:paymentStatus==="SUDAH DIBAYAR"?"AKTIF":"MENUNGGU_PEMBAYARAN",DIBUAT_PADA:now,ID_PENGAMBILAN:""})));
     if(paymentStatus==="SUDAH DIBAYAR") appendObject_("PEMBAYARAN",{ID_PEMBAYARAN:"BYR-"+Utilities.getUuid().slice(0,8),ID_TRANSAKSI:id,WAKTU:now,METODE:method,NOMINAL:total,STATUS:"SUDAH DIBAYAR",UANG_DITERIMA:received,KEMBALIAN:change});
     log_("KEEP PROMO DIBUAT",id,customer+" · "+phone+" · "+promo.KODE_PROMO+" · "+paymentStatus);
     return {ok:true,id:id,total:total,change:change,rightsCreated:items.length,paymentStatus,phone,customer,method,items:items.map(x=>({NAMA_PRODUK:x.name,QTY:x.qty,HARGA:x.price,TOTAL_BARIS:x.line}))};
@@ -845,6 +845,10 @@ function updatePayment(id, status, amountReceived, proof, ownerToken) {
     if (tx && String(tx.MODE_PENGERJAAN||"")==="KEEP_SURPRISE") {
       const rightsSh=getDb_().getSheetByName("HAK_SURPRISE");
       readObjects_(rightsSh).filter(x=>String(x.ID_PEMBELIAN)===String(id) && String(x.STATUS)==="MENUNGGU_PEMBAYARAN").forEach(x=>{const rr=findRow_(rightsSh,"ID_HAK",x.ID_HAK);if(rr)setCellByHeader_(rightsSh,rr,"STATUS","AKTIF");});
+    }
+    if (tx && String(tx.MODE_PENGERJAAN||"")==="KEEP_PROMO") {
+      const rightsSh=getDb_().getSheetByName("HAK_PROMO");
+      if (rightsSh) readObjects_(rightsSh).filter(x=>String(x.ID_PEMBELIAN)===String(id) && String(x.STATUS)==="MENUNGGU_PEMBAYARAN").forEach(x=>{const rr=findRow_(rightsSh,"ID_HAK",x.ID_HAK);if(rr)setCellByHeader_(rightsSh,rr,"STATUS","AKTIF");});
     }
   }
   log_("PEMBAYARAN",id,status);
